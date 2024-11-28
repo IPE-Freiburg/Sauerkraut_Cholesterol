@@ -5,6 +5,8 @@ format:
     toc: true
     code-fold: true
     embed-resources: true
+editor_options: 
+  chunk_output_type: console
 ---
 
 ```{r packages}
@@ -196,7 +198,8 @@ dat_corr %>%
   kable_styling()
 ```
 
-Average correlation: `r dat_corr$correlation %>% mean() %>% round(2)`
+Average correlation: `r dat_corr$correlation %>% mean() %>% round(2)`  
+Average correlation only of the originally measured parameters: `r dat_corr$correlation[1:8] %>% mean() %>% round(2)`
 
 
 **Mean absolute and relative differences**
