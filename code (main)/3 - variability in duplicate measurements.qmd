@@ -223,7 +223,8 @@ dat_diff %>%
   kable_styling()
 ```
 
-Average relative difference over all markers: `r paste0(round(100 * mean(dat_diff$rel_diff), 0), "%")`
+Average relative difference over all markers: `r paste0(round(100 * mean(dat_diff$rel_diff), 0), "%")`  
+Average relative difference only of the originally measured parameters: `r paste0(round(100 * mean(dat_diff$rel_diff[1:8]), 0), "%")`
 
 **Intra-Class Correlation**
 
@@ -302,4 +303,5 @@ dat_ICC %>%
   kable_styling()
 ```
 
-Average ICC: `r dat_ICC$ICC %>% mean() %>% round(2)`
+Average ICC: `r dat_ICC$ICC %>% mean() %>% round(2)`  
+Average ICC only of the originally measured parameters: `r dat_ICC$ICC[1:8] %>% mean() %>% round(2)`
