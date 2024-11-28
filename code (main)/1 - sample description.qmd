@@ -1,0 +1,777 @@
+---
+title: "Sauerkraut study - Sample Description Table"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r packages}
+#| warning: false
+
+library(sauerkrautCholBuddy)
+library(SummarizedExperiment) # microbiome analysis
+library(mia)                  # microbiome analysis
+
+library(dplyr)      # data handling
+library(tidyr)      # data transformation
+library(kableExtra) # print tables
+```
+
+
+# Data preparation
+
+```{r set file paths}
+define_dataPaths()
+```
+
+```{r read data}
+#| warning: false
+
+tse <- readAndPrepare_mainTaxonomicData(path_groupInfoRdata               = path_groupInfoRdata,
+                                        path_participantRdata             = path_participantRdata,
+                                        path_samplesIDxlsx                = path_samplesIDxlsx,
+                                        path_dietInfoCsv                  = path_dietInfoCsv,
+                                        path_nutrientInfoCsv              = path_nutrientInfoCsv,
+                                        path_bloodMetabolomeXlsx          = path_bloodMetabolomeXlsx,
+                                        path_stoolMetabolomeXlsx          = path_stoolMetabolomeXlsx,
+                                        path_T4questXlsx                  = path_T4questXlsx,
+                                        path_stoolInfoXlsx                = path_stoolInfoXlsx,
+                                        path_bodyMeasuresXlsx             = path_bodyMeasuresXlsx,
+                                        path_absTaxonomyData              = path_absTaxonomyData,
+                                        path_relTaxonomyData              = path_relTaxonomyData,
+                                        path_sampleLookupXlsx             = path_sampleLookupXlsx,
+                                        path_krautLookupXlsx              = path_krautLookupXlsx,
+                                        path_bloodMarkerBostonRdata       = path_bloodMarkerBostonRdata,
+                                        path_bloodMarkerZentrallaborRdata = path_bloodMarkerZentrallaborRdata,
+                                        path_bloodMarkerBostonXlsx        = path_bloodMarkerBostonXlsx,
+                                        path_bloodMarkerZentrallaborXlsx  = path_bloodMarkerZentrallaborXlsx,
+                                        aggregation_level                 = "species",
+                                        exclude_medicatedParticipants     = FALSE,
+                                        exclude_sickParticipants          = "no exclusion")
+
+dat <- tse %>% 
+  colData() %>% 
+  as.data.frame()
+```
+
+```{r}
+#| warning: false
+#| message: false
+
+### add the cholesterol data to the main dataset
+
+# experiment data
+dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_groupInfoRdata,
+                                         path_participantRdata         = path_participantRdata,
+                                         path_samplesIDxlsx            = path_samplesIDxlsx,
+                                         path_dietInfoCsv              = path_dietInfoCsv,
+                                         path_nutrientInfoCsv          = path_nutrientInfoCsv,
+                                         path_bloodMetabolomeXlsx      = path_bloodMetabolomeXlsx,
+                                         path_stoolMetabolomeXlsx      = path_stoolMetabolomeXlsx,
+                                         path_T4questXlsx              = path_T4questXlsx,
+                                         path_stoolInfoXlsx            = path_stoolInfoXlsx,
+                                         path_bodyMeasuresXlsx         = path_bodyMeasuresXlsx,
+                                         path_sampleLookupXlsx         = path_sampleLookupXlsx,
+                                         path_krautLookupXlsx          = path_krautLookupXlsx,
+                                         exclude_medicatedParticipants = FALSE,
+                                         exclude_sickParticipants      = "no exclusion")
+
+# cholesterol data
+dat_chol <- readxl::read_excel(path_cholesterolXlsx, na = "QNS") %>% 
+  dplyr::rename(sample_id   = "SK-serum/1.000µl",
+                apo_a       = "APO-A (mg/dL)",
+                apo_b       = "APO-B (mg/dL)",
+                total_chol  = "CHOL (mg/dL)",
+                hdl_c       = "HDLC  (mg/dL)",
+                ldl_c       = "LDL-C (mg/dL)",
+                trigl       = "TRIGL (mg/dL)",
+                leptin      = "Leptin (pg/mL)",
+                adiponectin = "Total Adiponectin (ng/mL)",
+                comments    = "...10") %>% 
+  mutate(sample_id = gsub(sample_id, pattern = "SK-", replacement = ""))
+
+# add the 'part_time' column to the cholesterol data
+dat_temp <- dat_exp %>% 
+  select(sample_id, part_time) %>% 
+  dplyr::left_join(dat_chol, by = "sample_id") %>% 
+  select(-sample_id)
+
+# add the cholesterol data to the main dataset
+dat <- dat %>% 
+  dplyr::left_join(dat_temp, by = "part_time")
+```
+
+```{r}
+# manually calculate some outcome markers
+dat <- dat %>% 
+  mutate(ldl_c_calc         = total_chol - hdl_c - (trigl / 5),
+         nonHDL_c           = total_chol - hdl_c,
+         remnant_c          = total_chol - hdl_c - ldl_c,
+         ratio_totalC_hdlC  = total_chol / hdl_c,
+         ratio_ldlC_hdlC    = ldl_c / hdl_c,
+         ratio_ldlC_apoB    = ldl_c / apo_b,
+         ratio_nonHDLc_apoB = nonHDL_c / apo_b,
+         ratio_tag_hdlC     = trigl / hdl_c)
+```
+
+
+**Note on exclusions**  
+For all analyses in this study, data is restricted to all people for which we have non-missing measurements of all target markers at all timepoints.
+
+```{r}
+#| message: false
+
+# restrict the data to people with non-missing information on all target markers at all timepoints
+markers <- c("apo_a", "apo_b", "total_chol", "hdl_c", "ldl_c", "trigl", "leptin",
+             "adiponectin", "ldl_c_calc", "nonHDL_c", "remnant_c", "ratio_totalC_hdlC",
+             "ratio_ldlC_hdlC", "ratio_ldlC_apoB", "ratio_nonHDLc_apoB", "ratio_tag_hdlC")
+participantIDs_toKeep <- dat %>% 
+  select(participant_id, timepoint, all_of(markers)) %>% 
+  pivot_longer(-all_of(c("participant_id", "timepoint")), names_to = "marker") %>% 
+  filter(!is.na(value)) %>% 
+  group_by(participant_id, marker) %>% 
+  summarize(n_obs = n()) %>% 
+  filter(n_obs == 5) %>% 
+  group_by(participant_id) %>% 
+  summarize(n_completeMarkerObs = n()) %>% 
+  filter(n_completeMarkerObs == length(markers)) %>% 
+  pull(participant_id) %>% 
+  as.character()
+dat <- dat %>% 
+  filter(participant_id %in% participantIDs_toKeep) %>% 
+  mutate(participant_id = droplevels(participant_id))
+
+
+# delete all objects that aren't needed in the following
+rm(list = ls()[!(ls() %in% c("dat","markers"))])
+```
+
+
+# Sample description table
+
+Only timepoint T1 (the measurements before the first intervention) were analyzed.
+
+Listed statistics:
+
+- categorical parameters: N (%)
+- metric parameters: mean +/- standard deviation (min - max)
+
+
+Hypothesis tests:
+
+- categorical parameters: Chi-squared test
+- metric parameters: Welch test (two-sample t-test without assumed identity of variances)
+
+
+```{r table preparations}
+# create a dataset only with the relevant information
+dat_desc <- dat %>%
+  filter(timepoint == "T1") %>% 
+  mutate(bmi_cat = case_when(bmi_t0 < 18.5 ~ "Underweight",
+                             bmi_t0 < 25   ~ "Normal",
+                             bmi_t0 < 30   ~ "Overweight",
+                             TRUE          ~ "Obesity I"),
+         bmi_cat = factor(bmi_cat, levels = c("Underweight", "Normal", "Overweight", "Obesity I"))) %>% 
+  select(participant_id, group, gender, age, weight_t0, bmi_t0, bmi_cat, waistCirc_t0, diet_veggie, alcohol_perWeek,
+         bloodPressure_avgSys, bloodPressure_avgDia, glucose, insulin, scrp)
+
+# 1a) gender frequency table
+gender_tab          <- table(dat_desc$gender)
+gender_pTab         <- prop.table(gender_tab)
+gender_tab_grouped  <- table(dat_desc$group, dat_desc$gender)
+gender_pTab_grouped <- prop.table(gender_tab_grouped, margin = 1)
+
+# 1b) chi-squared test for gender distribution between groups
+gender_test <- chisq.test(gender_tab_grouped, correct = FALSE)
+
+
+# 2a) age statistics
+mean_age        <- mean(dat_desc$age) %>% round(1)
+mean_age_fresh  <- mean(dat_desc$age[dat_desc$group == "Fresh first"]) %>% round(1)
+mean_age_past   <- mean(dat_desc$age[dat_desc$group == "Pasteurized first"]) %>% round(1)
+sd_age          <- sd(dat_desc$age)
+sd_age_fresh    <- sd(dat_desc$age[dat_desc$group == "Fresh first"])
+sd_age_past     <- sd(dat_desc$age[dat_desc$group == "Pasteurized first"])
+range_age       <- range(dat_desc$age)
+range_age_fresh <- range(dat_desc$age[dat_desc$group == "Fresh first"])
+range_age_past  <- range(dat_desc$age[dat_desc$group == "Pasteurized first"])
+
+# 2b) Welch test for age distribution between groups
+age_test <- t.test(dat_desc$age ~ dat_desc$group, var.equal = FALSE)
+
+
+# 3a) body weight statistics
+mean_weight        <- mean(dat_desc$weight_t0) %>% round(1)
+mean_weight_fresh  <- mean(dat_desc$weight_t0[dat_desc$group == "Fresh first"]) %>% round(1)
+mean_weight_past   <- mean(dat_desc$weight_t0[dat_desc$group == "Pasteurized first"]) %>% round(1)
+sd_weight          <- sd(dat_desc$weight_t0)
+sd_weight_fresh    <- sd(dat_desc$weight_t0[dat_desc$group == "Fresh first"])
+sd_weight_past     <- sd(dat_desc$weight_t0[dat_desc$group == "Pasteurized first"])
+range_weight       <- range(dat_desc$weight_t0)
+range_weight_fresh <- range(dat_desc$weight_t0[dat_desc$group == "Fresh first"])
+range_weight_past  <- range(dat_desc$weight_t0[dat_desc$group == "Pasteurized first"])
+
+# 3b) Welch test for weight distribution between groups
+weight_test <- t.test(dat_desc$weight_t0 ~ dat_desc$group, var.equal = FALSE)
+
+
+# 4a) BMI statistics
+mean_BMI        <- mean(dat_desc$bmi_t0) %>% round(1)
+mean_BMI_fresh  <- mean(dat_desc$bmi_t0[dat_desc$group == "Fresh first"]) %>% round(1)
+mean_BMI_past   <- mean(dat_desc$bmi_t0[dat_desc$group == "Pasteurized first"]) %>% round(1)
+sd_BMI          <- sd(dat_desc$bmi_t0) %>% round(1)
+sd_BMI_fresh    <- sd(dat_desc$bmi_t0[dat_desc$group == "Fresh first"]) %>% round(1)
+sd_BMI_past     <- sd(dat_desc$bmi_t0[dat_desc$group == "Pasteurized first"]) %>% round(1)
+range_BMI       <- range(dat_desc$bmi_t0) %>% round(1)
+range_BMI_fresh <- range(dat_desc$bmi_t0[dat_desc$group == "Fresh first"]) %>% round(1)
+range_BMI_past  <- range(dat_desc$bmi_t0[dat_desc$group == "Pasteurized first"]) %>% round(1)
+
+# 4b) Welch test for BMI distribution between groups
+BMI_test <- t.test(dat_desc$bmi_t0 ~ dat_desc$group, var.equal = FALSE)
+
+
+# 5a) waist circumference statistics
+mean_waistCirc        <- mean(dat_desc$waistCirc_t0, na.rm = TRUE) %>% round(1)
+mean_waistCirc_fresh  <- mean(dat_desc$waistCirc_t0[dat_desc$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_waistCirc_past   <- mean(dat_desc$waistCirc_t0[dat_desc$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_waistCirc          <- sd(dat_desc$waistCirc_t0, na.rm = TRUE)
+sd_waistCirc_fresh    <- sd(dat_desc$waistCirc_t0[dat_desc$group == "Fresh first"], na.rm = TRUE)
+sd_waistCirc_past     <- sd(dat_desc$waistCirc_t0[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+range_waistCirc       <- range(dat_desc$waistCirc_t0, na.rm = TRUE)
+range_waistCirc_fresh <- range(dat_desc$waistCirc_t0[dat_desc$group == "Fresh first"], na.rm = TRUE)
+range_waistCirc_past  <- range(dat_desc$waistCirc_t0[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+
+# 5b) Welch test for waist circumference distribution between groups
+waistCirc_test <- t.test(dat_desc$waistCirc_t0 ~ dat_desc$group, var.equal = FALSE)
+
+
+# 6a) diet statistics
+diet_tab          <- table(dat_desc$diet_veggie)
+diet_pTab         <- prop.table(diet_tab)
+diet_tab_grouped  <- table(dat_desc$group, dat_desc$diet_veggie)
+diet_pTab_grouped <- prop.table(diet_tab_grouped, margin = 1)
+
+# 6b) chi-squared test for diet distribution between groups
+diet_test <- chisq.test(diet_tab_grouped, correct = FALSE)
+
+
+# 7a) alcohol consumption statistics
+alcohol_tab          <- table(dat_desc$alcohol_perWeek)
+alcohol_pTab         <- prop.table(alcohol_tab)
+alcohol_tab_grouped  <- table(dat_desc$group, dat_desc$alcohol_perWeek)
+alcohol_pTab_grouped <- prop.table(alcohol_tab_grouped, margin = 1)
+
+# 7b) chi-squared test for alcohol consumption distribution between groups
+alcohol_test <- chisq.test(alcohol_tab_grouped, correct = FALSE)
+
+
+# 8a) systolic blood pressure
+mean_sys        <- mean(dat_desc$bloodPressure_avgSys, na.rm = TRUE) %>% round(1)
+mean_sys_fresh  <- mean(dat_desc$bloodPressure_avgSys[dat_desc$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_sys_past   <- mean(dat_desc$bloodPressure_avgSys[dat_desc$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_sys          <- sd(dat_desc$bloodPressure_avgSys, na.rm = TRUE)
+sd_sys_fresh    <- sd(dat_desc$bloodPressure_avgSys[dat_desc$group == "Fresh first"], na.rm = TRUE)
+sd_sys_past     <- sd(dat_desc$bloodPressure_avgSys[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+range_sys       <- range(dat_desc$bloodPressure_avgSys, na.rm = TRUE)
+range_sys_fresh <- range(dat_desc$bloodPressure_avgSys[dat_desc$group == "Fresh first"], na.rm = TRUE)
+range_sys_past  <- range(dat_desc$bloodPressure_avgSys[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+
+# 8b) Welch test for systolic blood pressure distribution between groups
+sys_test <- t.test(dat_desc$bloodPressure_avgSys ~ dat_desc$group, var.equal = FALSE)
+
+
+# 9a) diastolic blood pressure
+mean_dia        <- mean(dat_desc$bloodPressure_avgDia, na.rm = TRUE) %>% round(1)
+mean_dia_fresh  <- mean(dat_desc$bloodPressure_avgDia[dat_desc$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_dia_past   <- mean(dat_desc$bloodPressure_avgDia[dat_desc$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_dia          <- sd(dat_desc$bloodPressure_avgDia, na.rm = TRUE)
+sd_dia_fresh    <- sd(dat_desc$bloodPressure_avgDia[dat_desc$group == "Fresh first"], na.rm = TRUE)
+sd_dia_past     <- sd(dat_desc$bloodPressure_avgDia[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+range_dia       <- range(dat_desc$bloodPressure_avgDia, na.rm = TRUE)
+range_dia_fresh <- range(dat_desc$bloodPressure_avgDia[dat_desc$group == "Fresh first"], na.rm = TRUE)
+range_dia_past  <- range(dat_desc$bloodPressure_avgDia[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+
+# 9b) Welch test for diastolic blood pressure distribution between groups
+dia_test <- t.test(dat_desc$bloodPressure_avgDia ~ dat_desc$group, var.equal = FALSE)
+
+
+# 10a) blood glucose
+mean_glc        <- mean(dat_desc$glucose) %>% round(1)
+mean_glc_fresh  <- mean(dat_desc$glucose[dat_desc$group == "Fresh first"]) %>% round(1)
+mean_glc_past   <- mean(dat_desc$glucose[dat_desc$group == "Pasteurized first"]) %>% round(1)
+sd_glc          <- sd(dat_desc$glucose)
+sd_glc_fresh    <- sd(dat_desc$glucose[dat_desc$group == "Fresh first"])
+sd_glc_past     <- sd(dat_desc$glucose[dat_desc$group == "Pasteurized first"])
+range_glc       <- range(dat_desc$glucose)
+range_glc_fresh <- range(dat_desc$glucose[dat_desc$group == "Fresh first"])
+range_glc_past  <- range(dat_desc$glucose[dat_desc$group == "Pasteurized first"])
+
+# 10b) Welch test for blood glucose distribution between groups
+glc_test <- t.test(dat_desc$glucose ~ dat_desc$group, var.equal = FALSE)
+
+
+# 11a) insulin
+mean_ins        <- mean(dat_desc$insulin, na.rm = TRUE) %>% round(1)
+mean_ins_fresh  <- mean(dat_desc$insulin[dat_desc$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ins_past   <- mean(dat_desc$insulin[dat_desc$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ins          <- sd(dat_desc$insulin, na.rm = TRUE)
+sd_ins_fresh    <- sd(dat_desc$insulin[dat_desc$group == "Fresh first"], na.rm = TRUE)
+sd_ins_past     <- sd(dat_desc$insulin[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+range_ins       <- range(dat_desc$insulin, na.rm = TRUE)
+range_ins_fresh <- range(dat_desc$insulin[dat_desc$group == "Fresh first"], na.rm = TRUE)
+range_ins_past  <- range(dat_desc$insulin[dat_desc$group == "Pasteurized first"], na.rm = TRUE)
+
+# 11b) Welch test for insulin distribution between groups
+ins_test <- t.test(dat_desc$insulin ~ dat_desc$group, var.equal = FALSE)
+
+
+# 12a) hsCRP
+mean_crp        <- mean(dat_desc$scrp) %>% round(1)
+mean_crp_fresh  <- mean(dat_desc$scrp[dat_desc$group == "Fresh first"]) %>% round(1)
+mean_crp_past   <- mean(dat_desc$scrp[dat_desc$group == "Pasteurized first"]) %>% round(1)
+sd_crp          <- sd(dat_desc$scrp)
+sd_crp_fresh    <- sd(dat_desc$scrp[dat_desc$group == "Fresh first"])
+sd_crp_past     <- sd(dat_desc$scrp[dat_desc$group == "Pasteurized first"])
+range_crp       <- range(dat_desc$scrp)
+range_crp_fresh <- range(dat_desc$scrp[dat_desc$group == "Fresh first"])
+range_crp_past  <- range(dat_desc$scrp[dat_desc$group == "Pasteurized first"])
+
+# 12b) Welch test for hsCRP distribution between groups
+crp_test <- t.test(dat_desc$scrp ~ dat_desc$group, var.equal = FALSE)
+```
+
+
+```{r final table}
+data.frame(Characteristic = c("N",
+                              "Sex - Male", "Sex - Female",
+                              "mean Age +/- std. dev. (min. - max.)",
+                              "mean weight +/- std. dev. (min. - max.)",
+                              "mean BMI +/- std. dev. (min. - max.)",
+                              "mean waist circ. +/- std. dev. (min. - max.)",
+                              "Diet - Omnivore", "Diet - Vegetarian",
+                              "Alcohol - None", "Alcohol - Max. 3 glasses per week", "Alcohol - 3-7 glasses per week",
+                              "mean sys. blood pressure +/- std. dev. (min. - max.)",
+                              "mean dia. blood pressure +/- std. dev. (min. - max.)",
+                              "mean blood glucose +/- std. dev. (min. - max.)",
+                              "mean insulin +/- std. dev. (min. - max.)",
+                              "mean hsCRP +/- std. dev. (min. - max.)"),
+           Full_sample    = c(dat %>% pull(participant_id) %>% unique() %>% length(),
+                              paste0(gender_tab["M"], " (", 100*round(gender_pTab["M"], 3), "%)"),
+                              paste0(gender_tab["W"], " (", 100*round(gender_pTab["W"], 3), "%)"),
+                              paste0(mean_age,       " +/- ", round(sd_age,       1), " (", paste(range_age,       collapse = " - "), ")"),
+                              paste0(mean_weight,    " +/- ", round(sd_weight,    1), " (", paste(range_weight,    collapse = " - "), ")"),
+                              paste0(mean_BMI,       " +/- ", round(sd_BMI,       1), " (", paste(range_BMI,       collapse = " - "), ")"),
+                              paste0(mean_waistCirc, " +/- ", round(sd_waistCirc, 1), " (", paste(range_waistCirc, collapse = " - "), ")"),
+                              paste0(diet_tab["omnivore"], " (", 100*round(diet_pTab["omnivore"], 3), "%)"),
+                              paste0(diet_tab["vegetarian"], " (", 100*round(diet_pTab["vegetarian"], 3), "%)"),
+                              paste0(alcohol_tab["none"], " (", 100*round(alcohol_pTab["none"], 3), "%)"),
+                              paste0(alcohol_tab["<=3 Glasses/Week"], " (", 100*round(alcohol_pTab["<=3 Glasses/Week"], 3), "%)"),
+                              paste0(alcohol_tab["3-7 Glasses/Week"], " (", 100*round(alcohol_pTab["3-7 Glasses/Week"], 3), "%)"),
+                              paste0(mean_sys,       " +/- ", round(sd_sys,       1), " (", paste(range_sys,       collapse = " - "), ")"),
+                              paste0(mean_dia,       " +/- ", round(sd_dia,       1), " (", paste(range_dia,       collapse = " - "), ")"),
+                              paste0(mean_glc,       " +/- ", round(sd_glc,       1), " (", paste(range_glc,       collapse = " - "), ")"),
+                              paste0(mean_ins,       " +/- ", round(sd_ins,       1), " (", paste(range_ins,       collapse = " - "), ")"),
+                              paste0(mean_crp,       " +/- ", round(sd_crp,       1), " (", paste(range_crp,       collapse = " - "), ")")),
+           Fresh_first    = c(dat %>% filter(group == "Fresh first") %>%  pull(participant_id) %>% unique() %>% length(),
+                              paste0(gender_tab_grouped["Fresh first", "M"], " (", 100*round(gender_pTab_grouped["Fresh first", "M"], 3), "%)"),
+                              paste0(gender_tab_grouped["Fresh first", "W"], " (", 100*round(gender_pTab_grouped["Fresh first", "W"], 3), "%)"),
+                              paste0(mean_age_fresh,       " +/- ", round(sd_age_fresh,       1), " (", paste(range_age_fresh,       collapse = " - "), ")"),
+                              paste0(mean_weight_fresh,    " +/- ", round(sd_weight_fresh,    1), " (", paste(range_weight_fresh,    collapse = " - "), ")"),
+                              paste0(mean_BMI_fresh,       " +/- ", round(sd_BMI_fresh,       1), " (", paste(range_BMI_fresh,       collapse = " - "), ")"),
+                              paste0(mean_waistCirc_fresh, " +/- ", round(sd_waistCirc_fresh, 1), " (", paste(range_waistCirc_fresh, collapse = " - "), ")"),
+                              paste0(diet_tab_grouped["Fresh first", "omnivore"], " (", 100*round(diet_pTab_grouped["Fresh first", "omnivore"], 3), "%)"),
+                              paste0(diet_tab_grouped["Fresh first", "vegetarian"], " (", 100*round(diet_pTab_grouped["Fresh first", "vegetarian"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Fresh first", "none"], " (", 100*round(alcohol_pTab_grouped["Fresh first", "none"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Fresh first", "<=3 Glasses/Week"], " (", 100*round(alcohol_pTab_grouped["Fresh first", "<=3 Glasses/Week"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Fresh first", "3-7 Glasses/Week"], " (", 100*round(alcohol_pTab_grouped["Fresh first", "3-7 Glasses/Week"], 3), "%)"),
+                              paste0(mean_sys_fresh,       " +/- ", round(sd_sys_fresh,       1), " (", paste(range_sys_fresh,       collapse = " - "), ")"),
+                              paste0(mean_dia_fresh,       " +/- ", round(sd_dia_fresh,       1), " (", paste(range_dia_fresh,       collapse = " - "), ")"),
+                              paste0(mean_glc_fresh,       " +/- ", round(sd_glc_fresh,       1), " (", paste(range_glc_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ins_fresh,       " +/- ", round(sd_ins_fresh,       1), " (", paste(range_ins_fresh,       collapse = " - "), ")"),
+                              paste0(mean_crp_fresh,       " +/- ", round(sd_crp_fresh,       1), " (", paste(range_crp_fresh,       collapse = " - "), ")")),
+           Past_first     = c(dat %>% filter(group == "Pasteurized first") %>%  pull(participant_id) %>% unique() %>% length(),
+                              paste0(gender_tab_grouped["Pasteurized first", "M"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "M"], 3), "%)"),
+                              paste0(gender_tab_grouped["Pasteurized first", "W"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "W"], 3), "%)"),
+                              paste0(mean_age_past,       " +/- ", round(sd_age_past,       1), " (", paste(range_age_past,       collapse = " - "), ")"),
+                              paste0(mean_weight_past,    " +/- ", round(sd_weight_past,    1), " (", paste(range_weight_past,    collapse = " - "), ")"),
+                              paste0(mean_BMI_past,       " +/- ", round(sd_BMI_past,       1), " (", paste(range_BMI_past,       collapse = " - "), ")"),
+                              paste0(mean_waistCirc_past, " +/- ", round(sd_waistCirc_past, 1), " (", paste(range_waistCirc_past, collapse = " - "), ")"),
+                              paste0(diet_tab_grouped["Pasteurized first", "omnivore"], " (", 100*round(diet_pTab_grouped["Pasteurized first", "omnivore"], 3), "%)"),
+                              paste0(diet_tab_grouped["Pasteurized first", "vegetarian"], " (", 100*round(diet_pTab_grouped["Pasteurized first", "vegetarian"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Pasteurized first", "none"], " (", 100*round(alcohol_pTab_grouped["Pasteurized first", "none"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Pasteurized first", "<=3 Glasses/Week"], " (", 100*round(alcohol_pTab_grouped["Pasteurized first", "<=3 Glasses/Week"], 3), "%)"),
+                              paste0(alcohol_tab_grouped["Pasteurized first", "3-7 Glasses/Week"], " (", 100*round(alcohol_pTab_grouped["Pasteurized first", "3-7 Glasses/Week"], 3), "%)"),
+                              paste0(mean_sys_past,       " +/- ", round(sd_sys_past,       1), " (", paste(range_sys_past,       collapse = " - "), ")"),
+                              paste0(mean_dia_past,       " +/- ", round(sd_dia_past,       1), " (", paste(range_dia_past,       collapse = " - "), ")"),
+                              paste0(mean_glc_past,       " +/- ", round(sd_glc_past,       1), " (", paste(range_glc_past,       collapse = " - "), ")"),
+                              paste0(mean_ins_past,       " +/- ", round(sd_ins_past,       1), " (", paste(range_ins_past,       collapse = " - "), ")"),
+                              paste0(mean_crp_past,       " +/- ", round(sd_crp_past,       1), " (", paste(range_crp_past,       collapse = " - "), ")")),
+           p_value        = c("",
+                              round(gender_test$p.value, 4), "",
+                              round(age_test$p.value,       4),
+                              round(weight_test$p.value,    4),
+                              round(BMI_test$p.value,       4),
+                              round(waistCirc_test$p.value, 4),
+                              round(diet_test$p.value, 4), "",
+                              round(alcohol_test$p.value, 4), "", "",
+                              round(sys_test$p.value,       4),
+                              round(dia_test$p.value,       4),
+                              round(glc_test$p.value,       4),
+                              round(ins_test$p.value,       4),
+                              round(crp_test$p.value,       4))) %>% 
+  rename("Full sample"              = Full_sample,
+         "Fresh intervention first" = Fresh_first,
+         "Past. intervention first" = Past_first,
+         "p-value"                  = p_value) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+
+## Same table for outcome parameters
+
+```{r}
+# create a dataset only with the relevant information
+dat_descY <- dat %>%
+  filter(timepoint == "T1") %>% 
+  select(participant_id, group, all_of(markers))
+
+
+# 1a) APO-A statistics
+mean_apoA        <- mean(dat_descY$apo_a, na.rm = TRUE) %>% round()
+mean_apoA_fresh  <- mean(dat_descY$apo_a[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+mean_apoA_past   <- mean(dat_descY$apo_a[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+sd_apoA          <- sd(dat_descY$apo_a, na.rm = TRUE) %>% round()
+sd_apoA_fresh    <- sd(dat_descY$apo_a[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+sd_apoA_past     <- sd(dat_descY$apo_a[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+range_apoA       <- range(dat_descY$apo_a, na.rm = TRUE) %>% round()
+range_apoA_fresh <- range(dat_descY$apo_a[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+range_apoA_past  <- range(dat_descY$apo_a[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+
+# 1b) Welch test for APO-A distribution between groups
+apoA_test <- t.test(dat_descY$apo_a ~ dat_descY$group, var.equal = FALSE)
+
+
+# 2a) APO-B statistics
+mean_apoB        <- mean(dat_descY$apo_b, na.rm = TRUE) %>% round()
+mean_apoB_fresh  <- mean(dat_descY$apo_b[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+mean_apoB_past   <- mean(dat_descY$apo_b[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+sd_apoB          <- sd(dat_descY$apo_b, na.rm = TRUE) %>% round()
+sd_apoB_fresh    <- sd(dat_descY$apo_b[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+sd_apoB_past     <- sd(dat_descY$apo_b[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+range_apoB       <- range(dat_descY$apo_b, na.rm = TRUE) %>% round()
+range_apoB_fresh <- range(dat_descY$apo_b[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+range_apoB_past  <- range(dat_descY$apo_b[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+
+# 2b) Welch test for APO-B distribution between groups
+apoB_test <- t.test(dat_descY$apo_b ~ dat_descY$group, var.equal = FALSE)
+
+
+# 3a) total cholesterol statistics
+mean_TC        <- mean(dat_descY$total_chol, na.rm = TRUE) %>% round()
+mean_TC_fresh  <- mean(dat_descY$total_chol[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+mean_TC_past   <- mean(dat_descY$total_chol[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+sd_TC          <- sd(dat_descY$total_chol, na.rm = TRUE) %>% round()
+sd_TC_fresh    <- sd(dat_descY$total_chol[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+sd_TC_past     <- sd(dat_descY$total_chol[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+range_TC       <- range(dat_descY$total_chol, na.rm = TRUE)
+range_TC_fresh <- range(dat_descY$total_chol[dat_descY$group == "Fresh first"], na.rm = TRUE)
+range_TC_past  <- range(dat_descY$total_chol[dat_descY$group == "Pasteurized first"], na.rm = TRUE)
+
+# 3b) Welch test for total cholesterol distribution between groups
+TC_test <- t.test(dat_descY$total_chol ~ dat_descY$group, var.equal = FALSE)
+
+
+# 4a) HDL cholesterol statistics
+mean_hdl        <- mean(dat_descY$hdl_c, na.rm = TRUE) %>% round(1)
+mean_hdl_fresh  <- mean(dat_descY$hdl_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_hdl_past   <- mean(dat_descY$hdl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_hdl          <- sd(dat_descY$hdl_c, na.rm = TRUE) %>% round(1)
+sd_hdl_fresh    <- sd(dat_descY$hdl_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_hdl_past     <- sd(dat_descY$hdl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_hdl       <- range(dat_descY$hdl_c, na.rm = TRUE)
+range_hdl_fresh <- range(dat_descY$hdl_c[dat_descY$group == "Fresh first"], na.rm = TRUE)
+range_hdl_past  <- range(dat_descY$hdl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE)
+
+# 4b) Welch test for HDL cholesterol distribution between groups
+hdl_test <- t.test(dat_descY$hdl_c ~ dat_descY$group, var.equal = FALSE)
+
+
+# 5a) LDL cholesterol statistics
+mean_ldl        <- mean(dat_descY$ldl_c, na.rm = TRUE) %>% round(1)
+mean_ldl_fresh  <- mean(dat_descY$ldl_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ldl_past   <- mean(dat_descY$ldl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ldl          <- sd(dat_descY$ldl_c, na.rm = TRUE) %>% round(1)
+sd_ldl_fresh    <- sd(dat_descY$ldl_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ldl_past     <- sd(dat_descY$ldl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ldl       <- range(dat_descY$ldl_c, na.rm = TRUE)
+range_ldl_fresh <- range(dat_descY$ldl_c[dat_descY$group == "Fresh first"], na.rm = TRUE)
+range_ldl_past  <- range(dat_descY$ldl_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE)
+
+# 5b) Welch test for LDL cholesterol distribution between groups
+ldl_test <- t.test(dat_descY$ldl_c ~ dat_descY$group, var.equal = FALSE)
+
+
+# 6a) triglycerides statistics
+mean_tri        <- mean(dat_descY$trigl, na.rm = TRUE) %>% round(1)
+mean_tri_fresh  <- mean(dat_descY$trigl[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_tri_past   <- mean(dat_descY$trigl[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_tri          <- sd(dat_descY$trigl, na.rm = TRUE) %>% round(1)
+sd_tri_fresh    <- sd(dat_descY$trigl[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_tri_past     <- sd(dat_descY$trigl[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_tri       <- range(dat_descY$trigl, na.rm = TRUE)
+range_tri_fresh <- range(dat_descY$trigl[dat_descY$group == "Fresh first"], na.rm = TRUE)
+range_tri_past  <- range(dat_descY$trigl[dat_descY$group == "Pasteurized first"], na.rm = TRUE)
+
+# 6b) Welch test for triglycerides distribution between groups
+tri_test <- t.test(dat_descY$trigl ~ dat_descY$group, var.equal = FALSE)
+
+
+# 7a) leptin statistics
+mean_lep        <- mean(dat_descY$leptin, na.rm = TRUE) %>% round()
+mean_lep_fresh  <- mean(dat_descY$leptin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+mean_lep_past   <- mean(dat_descY$leptin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+sd_lep          <- sd(dat_descY$leptin, na.rm = TRUE) %>% round()
+sd_lep_fresh    <- sd(dat_descY$leptin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+sd_lep_past     <- sd(dat_descY$leptin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+range_lep       <- range(dat_descY$leptin, na.rm = TRUE) %>% round()
+range_lep_fresh <- range(dat_descY$leptin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+range_lep_past  <- range(dat_descY$leptin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+
+# 7b) Welch test for leptin distribution between groups
+lep_test <- t.test(dat_descY$leptin ~ dat_descY$group, var.equal = FALSE)
+
+
+# 8a) adiponectin statistics
+mean_adi        <- mean(dat_descY$adiponectin, na.rm = TRUE) %>% round()
+mean_adi_fresh  <- mean(dat_descY$adiponectin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+mean_adi_past   <- mean(dat_descY$adiponectin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+sd_adi          <- sd(dat_descY$adiponectin, na.rm = TRUE) %>% round()
+sd_adi_fresh    <- sd(dat_descY$adiponectin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+sd_adi_past     <- sd(dat_descY$adiponectin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+range_adi       <- range(dat_descY$adiponectin, na.rm = TRUE) %>% round()
+range_adi_fresh <- range(dat_descY$adiponectin[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round()
+range_adi_past  <- range(dat_descY$adiponectin[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round()
+
+# 8b) Welch test for adiponectin distribution between groups
+adi_test <- t.test(dat_descY$adiponectin ~ dat_descY$group, var.equal = FALSE)
+
+
+# 9a) self-calculated LDL cholesterol statistics
+mean_ldlCalc        <- mean(dat_descY$ldl_c_calc, na.rm = TRUE) %>% round(1)
+mean_ldlCalc_fresh  <- mean(dat_descY$ldl_c_calc[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ldlCalc_past   <- mean(dat_descY$ldl_c_calc[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ldlCalc          <- sd(dat_descY$ldl_c_calc, na.rm = TRUE) %>% round(1)
+sd_ldlCalc_fresh    <- sd(dat_descY$ldl_c_calc[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ldlCalc_past     <- sd(dat_descY$ldl_c_calc[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ldlCalc       <- range(dat_descY$ldl_c_calc, na.rm = TRUE) %>% round(1)
+range_ldlCalc_fresh <- range(dat_descY$ldl_c_calc[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ldlCalc_past  <- range(dat_descY$ldl_c_calc[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 9b) Welch test for self-calculated LDL cholesterol distribution between groups
+ldlCalc_test <- t.test(dat_descY$ldl_c_calc ~ dat_descY$group, var.equal = FALSE)
+
+
+# 10a) non-HDL cholesterol statistics
+mean_nonHDL        <- mean(dat_descY$nonHDL_c, na.rm = TRUE) %>% round(1)
+mean_nonHDL_fresh  <- mean(dat_descY$nonHDL_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_nonHDL_past   <- mean(dat_descY$nonHDL_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_nonHDL          <- sd(dat_descY$nonHDL_c, na.rm = TRUE) %>% round(1)
+sd_nonHDL_fresh    <- sd(dat_descY$nonHDL_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_nonHDL_past     <- sd(dat_descY$nonHDL_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_nonHDL       <- range(dat_descY$nonHDL_c, na.rm = TRUE) %>% round(1)
+range_nonHDL_fresh <- range(dat_descY$nonHDL_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_nonHDL_past  <- range(dat_descY$nonHDL_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 10b) Welch test for non-HDL cholesterol distribution between groups
+nonHDL_test <- t.test(dat_descY$nonHDL_c ~ dat_descY$group, var.equal = FALSE)
+
+
+# 11a) remnant cholesterol statistics
+mean_remC        <- mean(dat_descY$remnant_c, na.rm = TRUE) %>% round(1)
+mean_remC_fresh  <- mean(dat_descY$remnant_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_remC_past   <- mean(dat_descY$remnant_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_remC          <- sd(dat_descY$remnant_c, na.rm = TRUE) %>% round(1)
+sd_remC_fresh    <- sd(dat_descY$remnant_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_remC_past     <- sd(dat_descY$remnant_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_remC       <- range(dat_descY$remnant_c, na.rm = TRUE) %>% round(1)
+range_remC_fresh <- range(dat_descY$remnant_c[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_remC_past  <- range(dat_descY$remnant_c[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 11b) Welch test for remnant cholesterol distribution between groups
+remC_test <- t.test(dat_descY$remnant_c ~ dat_descY$group, var.equal = FALSE)
+
+
+# 12a) 'total and HDL cholesterol ratio' statistics
+mean_ratio_TC_HDL        <- mean(dat_descY$ratio_totalC_hdlC, na.rm = TRUE) %>% round(1)
+mean_ratio_TC_HDL_fresh  <- mean(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ratio_TC_HDL_past   <- mean(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ratio_TC_HDL          <- sd(dat_descY$ratio_totalC_hdlC, na.rm = TRUE) %>% round(1)
+sd_ratio_TC_HDL_fresh    <- sd(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ratio_TC_HDL_past     <- sd(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ratio_TC_HDL       <- range(dat_descY$ratio_totalC_hdlC, na.rm = TRUE) %>% round(1)
+range_ratio_TC_HDL_fresh <- range(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ratio_TC_HDL_past  <- range(dat_descY$ratio_totalC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 12b) Welch test for the 'total and HDL cholesterol ratio' distribution between groups
+ratio_TC_HDL_test <- t.test(dat_descY$ratio_totalC_hdlC ~ dat_descY$group, var.equal = FALSE)
+
+
+# 13a) 'LDL and HDL cholesterol ratio' statistics
+mean_ratio_LDL_HDL        <- mean(dat_descY$ratio_ldlC_hdlC, na.rm = TRUE) %>% round(1)
+mean_ratio_LDL_HDL_fresh  <- mean(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ratio_LDL_HDL_past   <- mean(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_HDL          <- sd(dat_descY$ratio_ldlC_hdlC, na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_HDL_fresh    <- sd(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_HDL_past     <- sd(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ratio_LDL_HDL       <- range(dat_descY$ratio_ldlC_hdlC, na.rm = TRUE) %>% round(1)
+range_ratio_LDL_HDL_fresh <- range(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ratio_LDL_HDL_past  <- range(dat_descY$ratio_ldlC_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 13b) Welch test for the 'LDL and HDL cholesterol ratio' distribution between groups
+ratio_LDL_HDL_test <- t.test(dat_descY$ratio_ldlC_hdlC ~ dat_descY$group, var.equal = FALSE)
+
+
+# 14a) 'LDL cholesterol and APO-B ratio' statistics
+mean_ratio_LDL_apoB        <- mean(dat_descY$ratio_ldlC_apoB, na.rm = TRUE) %>% round(1)
+mean_ratio_LDL_apoB_fresh  <- mean(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ratio_LDL_apoB_past   <- mean(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_apoB          <- sd(dat_descY$ratio_ldlC_apoB, na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_apoB_fresh    <- sd(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ratio_LDL_apoB_past     <- sd(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ratio_LDL_apoB       <- range(dat_descY$ratio_ldlC_apoB, na.rm = TRUE) %>% round(1)
+range_ratio_LDL_apoB_fresh <- range(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ratio_LDL_apoB_past  <- range(dat_descY$ratio_ldlC_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 14b) Welch test for the 'LDL cholesterol and APO-B ratio' distribution between groups
+ratio_LDL_apoB_test <- t.test(dat_descY$ratio_ldlC_apoB ~ dat_descY$group, var.equal = FALSE)
+
+
+# 15a) 'non-HDL cholesterol and APO-B ratio' statistics
+mean_ratio_nonHDL_apoB        <- mean(dat_descY$ratio_nonHDLc_apoB, na.rm = TRUE) %>% round(1)
+mean_ratio_nonHDL_apoB_fresh  <- mean(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ratio_nonHDL_apoB_past   <- mean(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ratio_nonHDL_apoB          <- sd(dat_descY$ratio_nonHDLc_apoB, na.rm = TRUE) %>% round(1)
+sd_ratio_nonHDL_apoB_fresh    <- sd(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ratio_nonHDL_apoB_past     <- sd(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ratio_nonHDL_apoB       <- range(dat_descY$ratio_nonHDLc_apoB, na.rm = TRUE) %>% round(1)
+range_ratio_nonHDL_apoB_fresh <- range(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ratio_nonHDL_apoB_past  <- range(dat_descY$ratio_nonHDLc_apoB[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 15b) Welch test for the 'non-HDL cholesterol and APO-B ratio' distribution between groups
+ratio_nonHDL_apoB_test <- t.test(dat_descY$ratio_nonHDLc_apoB ~ dat_descY$group, var.equal = FALSE)
+
+
+# 16a) 'triglycerides and HDL cholesterol ratio' statistics
+mean_ratio_tag_hdlC        <- mean(dat_descY$ratio_tag_hdlC, na.rm = TRUE) %>% round(1)
+mean_ratio_tag_hdlC_fresh  <- mean(dat_descY$ratio_tag_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+mean_ratio_tag_hdlC_past   <- mean(dat_descY$ratio_tag_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+sd_ratio_tag_hdlC          <- sd(dat_descY$ratio_tag_hdlC, na.rm = TRUE) %>% round(1)
+sd_ratio_tag_hdlC_fresh    <- sd(dat_descY$ratio_tag_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+sd_ratio_tag_hdlC_past     <- sd(dat_descY$ratio_tag_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+range_ratio_tag_hdlC       <- range(dat_descY$ratio_tag_hdlC, na.rm = TRUE) %>% round(1)
+range_ratio_tag_hdlC_fresh <- range(dat_descY$ratio_tag_hdlC[dat_descY$group == "Fresh first"], na.rm = TRUE) %>% round(1)
+range_ratio_tag_hdlC_past  <- range(dat_descY$ratio_tag_hdlC[dat_descY$group == "Pasteurized first"], na.rm = TRUE) %>% round(1)
+
+# 16b) Welch test for the 'triglycerides and HDL cholesterol ratio' distribution between groups
+ratio_tag_hdlC_test <- t.test(dat_descY$ratio_tag_hdlC ~ dat_descY$group, var.equal = FALSE)
+```
+
+
+```{r}
+data.frame(Characteristic = c("N",
+                              "mean Apo A1 +/- std. dev. (min. - max.)",
+                              "mean Apo B +/- std. dev. (min. - max.)",
+                              "mean TC +/- std. dev. (min. - max.)",
+                              "mean HDL-C +/- std. dev. (min. - max.)",
+                              "mean LDL-C +/- std. dev. (min. - max.)",
+                              "mean TAG +/- std. dev. (min. - max.)",
+                              "mean Leptin +/- std. dev. (min. - max.)",
+                              "mean Adiponectin +/- std. dev. (min. - max.)",
+                              "mean Self-calculated LDL-C +/- std. dev. (min. - max.)",
+                              "mean Non-HDL-C +/- std. dev. (min. - max.)",
+                              "mean Remnant cholesterol +/- std. dev. (min. - max.)",
+                              "mean 'TC and HDL-C' +/- std. dev. (min. - max.)",
+                              "mean 'LDL-C and HDL-C ratio' +/- std. dev. (min. - max.)",
+                              "mean 'LDL-C and apo B ratio' +/- std. dev. (min. - max.)",
+                              "mean 'non-HDL-C and apo B ratio' +/- std. dev. (min. - max.)",
+                              "mean 'TAG and HDL-C ratio' +/- std. dev. (min. - max.)"),
+           Full_sample    = c(dat %>% pull(participant_id) %>% unique() %>% length(),
+                              paste0(mean_apoA,       " +/- ", sd_apoA, " (", paste(range_apoA,       collapse = " - "), ")"),
+                              paste0(mean_apoB,       " +/- ", sd_apoB, " (", paste(range_apoB,       collapse = " - "), ")"),
+                              paste0(mean_TC,       " +/- ", sd_TC, " (", paste(range_TC,       collapse = " - "), ")"),
+                              paste0(mean_hdl,       " +/- ", sd_hdl, " (", paste(range_hdl,       collapse = " - "), ")"),
+                              paste0(mean_ldl,       " +/- ", sd_ldl, " (", paste(range_ldl,       collapse = " - "), ")"),
+                              paste0(mean_tri,       " +/- ", sd_tri, " (", paste(range_tri,       collapse = " - "), ")"),
+                              paste0(mean_lep,       " +/- ", sd_lep, " (", paste(range_lep,       collapse = " - "), ")"),
+                              paste0(mean_adi,       " +/- ", sd_adi, " (", paste(range_adi,       collapse = " - "), ")"),
+                              paste0(mean_ldlCalc,       " +/- ", sd_ldlCalc, " (", paste(range_ldlCalc,       collapse = " - "), ")"),
+                              paste0(mean_nonHDL,       " +/- ", sd_nonHDL, " (", paste(range_nonHDL,       collapse = " - "), ")"),
+                              paste0(mean_remC,       " +/- ", sd_remC, " (", paste(range_remC,       collapse = " - "), ")"),
+                              paste0(mean_ratio_TC_HDL,       " +/- ", sd_ratio_TC_HDL, " (", paste(range_ratio_TC_HDL,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_HDL,       " +/- ", sd_ratio_LDL_HDL, " (", paste(range_ratio_LDL_HDL,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_apoB,       " +/- ", sd_ratio_LDL_apoB, " (", paste(range_ratio_LDL_apoB,       collapse = " - "), ")"),
+                              paste0(mean_ratio_nonHDL_apoB,       " +/- ", sd_ratio_nonHDL_apoB, " (", paste(range_ratio_nonHDL_apoB,       collapse = " - "), ")"),
+                              paste0(mean_ratio_tag_hdlC,       " +/- ", sd_ratio_tag_hdlC, " (", paste(range_ratio_tag_hdlC,       collapse = " - "), ")")),
+           Fresh_first    = c(dat %>% filter(group == "Fresh first") %>%  pull(participant_id) %>% unique() %>% length(),
+                              paste0(mean_apoA_fresh,       " +/- ", sd_apoA_fresh, " (", paste(range_apoA_fresh,       collapse = " - "), ")"),
+                              paste0(mean_apoB_fresh,       " +/- ", sd_apoB_fresh, " (", paste(range_apoB_fresh,       collapse = " - "), ")"),
+                              paste0(mean_TC_fresh,       " +/- ", sd_TC_fresh, " (", paste(range_TC_fresh,       collapse = " - "), ")"),
+                              paste0(mean_hdl_fresh,       " +/- ", sd_hdl_fresh, " (", paste(range_hdl_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ldl_fresh,       " +/- ", sd_ldl_fresh, " (", paste(range_ldl_fresh,       collapse = " - "), ")"),
+                              paste0(mean_tri_fresh,       " +/- ", sd_tri_fresh, " (", paste(range_tri_fresh,       collapse = " - "), ")"),
+                              paste0(mean_lep_fresh,       " +/- ", sd_lep_fresh, " (", paste(range_lep_fresh,       collapse = " - "), ")"),
+                              paste0(mean_adi_fresh,       " +/- ", sd_adi_fresh, " (", paste(range_adi_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ldlCalc_fresh,       " +/- ", sd_ldlCalc_fresh, " (", paste(range_ldlCalc_fresh,       collapse = " - "), ")"),
+                              paste0(mean_nonHDL_fresh,       " +/- ", sd_nonHDL_fresh, " (", paste(range_nonHDL_fresh,       collapse = " - "), ")"),
+                              paste0(mean_remC_fresh,       " +/- ", sd_remC_fresh, " (", paste(range_remC_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ratio_TC_HDL_fresh,       " +/- ", sd_ratio_TC_HDL_fresh, " (", paste(range_ratio_TC_HDL_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_HDL_fresh,       " +/- ", sd_ratio_LDL_HDL_fresh, " (", paste(range_ratio_LDL_HDL_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_apoB_fresh,       " +/- ", sd_ratio_LDL_apoB_fresh, " (", paste(range_ratio_LDL_apoB_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ratio_nonHDL_apoB_fresh,       " +/- ", sd_ratio_nonHDL_apoB_fresh, " (", paste(range_ratio_nonHDL_apoB_fresh,       collapse = " - "), ")"),
+                              paste0(mean_ratio_tag_hdlC_fresh,       " +/- ", sd_ratio_tag_hdlC_fresh, " (", paste(range_ratio_tag_hdlC_fresh,       collapse = " - "), ")")),
+           Past_first     = c(dat %>% filter(group == "Pasteurized first") %>%  pull(participant_id) %>% unique() %>% length(),
+                              paste0(mean_apoA_past,       " +/- ", sd_apoA_past, " (", paste(range_apoA_past,       collapse = " - "), ")"),
+                              paste0(mean_apoB_past,       " +/- ", sd_apoB_past, " (", paste(range_apoB_past,       collapse = " - "), ")"),
+                              paste0(mean_TC_past,       " +/- ", sd_TC_past, " (", paste(range_TC_past,       collapse = " - "), ")"),
+                              paste0(mean_hdl_past,       " +/- ", sd_hdl_past, " (", paste(range_hdl_past,       collapse = " - "), ")"),
+                              paste0(mean_ldl_past,       " +/- ", sd_ldl_past, " (", paste(range_ldl_past,       collapse = " - "), ")"),
+                              paste0(mean_tri_past,       " +/- ", sd_tri_past, " (", paste(range_tri_past,       collapse = " - "), ")"),
+                              paste0(mean_lep_past,       " +/- ", sd_lep_past, " (", paste(range_lep_past,       collapse = " - "), ")"),
+                              paste0(mean_adi_past,       " +/- ", sd_adi_past, " (", paste(range_adi_past,       collapse = " - "), ")"),
+                              paste0(mean_ldlCalc_past,       " +/- ", sd_ldlCalc_past, " (", paste(range_ldlCalc_past,       collapse = " - "), ")"),
+                              paste0(mean_nonHDL_past,       " +/- ", sd_nonHDL_past, " (", paste(range_nonHDL_past,       collapse = " - "), ")"),
+                              paste0(mean_remC_past,       " +/- ", sd_remC_past, " (", paste(range_remC_past,       collapse = " - "), ")"),
+                              paste0(mean_ratio_TC_HDL_past,       " +/- ", sd_ratio_TC_HDL_past, " (", paste(range_ratio_TC_HDL_past,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_HDL_past,       " +/- ", sd_ratio_LDL_HDL_past, " (", paste(range_ratio_LDL_HDL_past,       collapse = " - "), ")"),
+                              paste0(mean_ratio_LDL_apoB_past,       " +/- ", sd_ratio_LDL_apoB_past, " (", paste(range_ratio_LDL_apoB_past,       collapse = " - "), ")"),
+                              paste0(mean_ratio_nonHDL_apoB_past,       " +/- ", sd_ratio_nonHDL_apoB_past, " (", paste(range_ratio_nonHDL_apoB_past,       collapse = " - "), ")"),
+                              paste0(mean_ratio_tag_hdlC_past,       " +/- ", sd_ratio_tag_hdlC_past, " (", paste(range_ratio_tag_hdlC_past,       collapse = " - "), ")")),
+           p_value        = c("",
+                              round(apoA_test$p.value,       4),
+                              round(apoB_test$p.value,       4),
+                              round(TC_test$p.value,       4),
+                              round(hdl_test$p.value,       4),
+                              round(ldl_test$p.value,       4),
+                              round(tri_test$p.value,       4),
+                              round(lep_test$p.value,       4),
+                              round(adi_test$p.value,       4),
+                              round(ldlCalc_test$p.value,       4),
+                              round(nonHDL_test$p.value,       4),
+                              round(remC_test$p.value,       4),
+                              round(ratio_TC_HDL_test$p.value,       4),
+                              round(ratio_LDL_HDL_test$p.value,       4),
+                              round(ratio_LDL_apoB_test$p.value,       4),
+                              round(ratio_nonHDL_apoB_test$p.value,       4),
+                              round(ratio_tag_hdlC_test$p.value,       4))) %>% 
+  rename("Full sample"              = Full_sample,
+         "Fresh intervention first" = Fresh_first,
+         "Past. intervention first" = Past_first,
+         "p-value"                  = p_value) %>% 
+  kable() %>% 
+  kable_styling()
+```

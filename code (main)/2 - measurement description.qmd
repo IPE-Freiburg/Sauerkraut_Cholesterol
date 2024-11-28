@@ -1,0 +1,489 @@
+---
+title: "Sauerkraut cholesterol study - description"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+---
+
+```{r packages}
+#| warning: false
+
+library(sauerkrautCholBuddy)
+library(SummarizedExperiment) # microbiome analysis
+library(mia)                  # microbiome analysis
+
+library(readxl)    # read Excel files
+library(dplyr)     # data handling
+library(tidyr)     # data transformation
+library(ggplot2)   # data visualization
+library(patchwork) # grid of ggplot2
+library(corrplot)  # correlation matrix
+library(GGally)    # scatterplot matrix
+
+library(knitr)      # print tables
+library(kableExtra) # print tables
+
+# set ggplot2 theme
+theme_set(
+  theme_minimal() +
+    theme(plot.title       = element_text(hjust = 0.5),
+          plot.subtitle    = element_text(hjust = 0.5),
+          panel.grid.minor = element_blank(),
+          plot.background  = element_rect(fill = "white", color = "white"))
+)
+```
+
+# Data preparation
+
+```{r set file paths}
+define_dataPaths()
+```
+
+```{r read data}
+#| warning: false
+#| message: false
+
+# experiment data
+dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_groupInfoRdata,
+                                         path_participantRdata         = path_participantRdata,
+                                         path_samplesIDxlsx            = path_samplesIDxlsx,
+                                         path_dietInfoCsv              = path_dietInfoCsv,
+                                         path_nutrientInfoCsv          = path_nutrientInfoCsv,
+                                         path_bloodMetabolomeXlsx      = path_bloodMetabolomeXlsx,
+                                         path_stoolMetabolomeXlsx      = path_stoolMetabolomeXlsx,
+                                         path_T4questXlsx              = path_T4questXlsx,
+                                         path_stoolInfoXlsx            = path_stoolInfoXlsx,
+                                         path_bodyMeasuresXlsx         = path_bodyMeasuresXlsx,
+                                         path_sampleLookupXlsx         = path_sampleLookupXlsx,
+                                         path_krautLookupXlsx          = path_krautLookupXlsx,
+                                         exclude_medicatedParticipants = FALSE,
+                                         exclude_sickParticipants      = "no exclusion")
+
+# cholesterol data
+dat_chol <- readxl::read_excel(path_cholesterolXlsx, na = "QNS") %>% 
+  dplyr::rename(sample_id   = "SK-serum/1.000µl",
+                apo_a       = "APO-A (mg/dL)",
+                apo_b       = "APO-B (mg/dL)",
+                total_chol  = "CHOL (mg/dL)",
+                hdl_c       = "HDLC  (mg/dL)",
+                ldl_c       = "LDL-C (mg/dL)",
+                trigl       = "TRIGL (mg/dL)",
+                leptin      = "Leptin (pg/mL)",
+                adiponectin = "Total Adiponectin (ng/mL)",
+                comments    = "...10") %>% 
+  mutate(sample_id = gsub(sample_id, pattern = "SK-", replacement = ""))
+
+# add the cholesterol data to the main experiment data
+dat <- dat_exp %>% 
+  dplyr::left_join(dat_chol, by = "sample_id")
+```
+
+```{r}
+# manually calculate some outcome markers
+dat <- dat %>% 
+  mutate(ldl_c_calc         = total_chol - hdl_c - (trigl / 5),
+         nonHDL_c           = total_chol - hdl_c,
+         remnant_c          = total_chol - hdl_c - ldl_c,
+         ratio_totalC_hdlC  = total_chol / hdl_c,
+         ratio_ldlC_hdlC    = ldl_c / hdl_c,
+         ratio_ldlC_apoB    = ldl_c / apo_b,
+         ratio_nonHDLc_apoB = nonHDL_c / apo_b,
+         ratio_tag_hdlC     = trigl / hdl_c)
+```
+
+
+**Note on exclusions**  
+For all analyses in this study, data is restricted to all people for which we have non-missing measurements of all target markers at all timepoints.
+
+```{r}
+#| message: false
+
+# restrict the data to people with non-missing information on all target markers at all timepoints
+markers <- c("apo_a", "apo_b", "total_chol", "hdl_c", "ldl_c", "trigl", "leptin",
+             "adiponectin", "ldl_c_calc", "nonHDL_c", "remnant_c", "ratio_totalC_hdlC",
+             "ratio_ldlC_hdlC", "ratio_ldlC_apoB", "ratio_nonHDLc_apoB", "ratio_tag_hdlC")
+participantIDs_toKeep <- dat %>% 
+  select(participant_id, timepoint, all_of(markers)) %>% 
+  pivot_longer(-all_of(c("participant_id", "timepoint")), names_to = "marker") %>% 
+  filter(!is.na(value)) %>% 
+  group_by(participant_id, marker) %>% 
+  summarize(n_obs = n()) %>% 
+  filter(n_obs == 5) %>% 
+  group_by(participant_id) %>% 
+  summarize(n_completeMarkerObs = n()) %>% 
+  filter(n_completeMarkerObs == length(markers)) %>% 
+  pull(participant_id) %>% 
+  as.character()
+dat <- dat %>% 
+  filter(participant_id %in% participantIDs_toKeep) %>% 
+  mutate(participant_id = droplevels(participant_id))
+
+
+# delete all objects that aren't needed in the following
+rm(list = ls()[ls() != "dat"])
+```
+
+
+```{r lookup vectors}
+apo_markers         <- c("Apo A1" = "apo_a",
+                         "Apo B"  = "apo_b")
+cholesterol_markers <- c("TC"    = "total_chol",
+                         "HDL-C" = "hdl_c",
+                         "LDL-C" = "ldl_c")
+other_markers       <- c("TAG"         = "trigl",
+                         "Leptin"      = "leptin",
+                         "Adiponectin" = "adiponectin")
+calculated_markers  <- c("LDL-C (calc.)"           = "ldl_c_calc",
+                         "Non-HDL-C"               = "nonHDL_c",
+                         "REM-C"                   = "remnant_c",
+                         "Ratio TC / HDL-C"        = "ratio_totalC_hdlC",
+                         "Ratio LDL-C / HDL-C"     = "ratio_ldlC_hdlC",
+                         "Ratio LDL-C / apo B"     = "ratio_ldlC_apoB",
+                         "Ratio non-HDL-C / apo B" = "ratio_nonHDLc_apoB",
+                         "Ratio TAG / HDL-C"       = "ratio_tag_hdlC")
+
+marker_units         <- c("Apo A1"                  = "mg/dL",
+                          "Apo B"                   = "mg/dL",
+                          "TC"                      = "mg/dL",
+                          "HDL-C"                   = "mg/dL",
+                          "LDL-C"                   = "mg/dL",
+                          "TAG"                     = "mg/dL",
+                          "Leptin"                  = "pg/mL",
+                          "Adiponectin"             = "ng/mL",
+                          "LDL-C (calc.)"           = "mg/dL",
+                          "Non-HDL-C"               = "mg/dL",
+                          "REM-C"                   = "mg/dL",
+                          "Ratio TC / HDL-C"        = "ratio",
+                          "Ratio LDL-C / HDL-C"     = "ratio",
+                          "Ratio LDL-C / apo B"     = "ratio",
+                          "Ratio non-HDL-C / apo B" = "ratio",
+                          "Ratio TAG / HDL-C"       = "ratio")
+
+col_vector  <- c("apo markers"        = "#E4F5E0",
+                 "cholesterol"        = "#FDEED9",
+                 "other markers"      = "#DBEAFB",
+                 "calculated markers" = "#EBE1F4")
+col_vector2 <- c("apo markers"        = "#C8EBC1",
+                 "cholesterol"        = "#FADEB3",
+                 "other markers"      = "#B7D4F6",
+                 "calculated markers" = "#D6C3E9")
+```
+
+```{r create marker dataset}
+# restrict dataset to relevant variables and change marker data to long format
+vector_allMarkers <- unname(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))
+dat_markers <- dat %>% 
+  select(participant_id, timepoint, group, treatment, intervention, inter_treat,
+         gender, age, bmi_t0,
+         all_of(vector_allMarkers)) %>% 
+  pivot_longer(cols     = all_of(vector_allMarkers),
+               names_to = "marker")
+
+# add marker group variable
+dat_markers <- dat_markers %>% 
+  mutate(marker_group = case_when(marker %in% apo_markers         ~ "APO markers",
+                                  marker %in% cholesterol_markers ~ "cholesterol",
+                                  marker %in% other_markers       ~ "other markers",
+                                  marker %in% calculated_markers  ~ "calculated markers"),
+         marker = case_when(marker_group == "APO markers"   ~ names(apo_markers)[        match(marker, apo_markers)],
+                            marker_group == "cholesterol"   ~ names(cholesterol_markers)[match(marker, cholesterol_markers)],
+                            marker_group == "other markers" ~ names(other_markers)[      match(marker, other_markers)],
+                            marker_group == "calculated markers" ~ names(calculated_markers)[match(marker, calculated_markers)]))
+```
+
+```{r marker development}
+# compute if a person's marker values fell or sunk
+dat_markersDiff <- dat_markers %>%
+  filter(intervention != "FollowUp") %>% 
+  arrange(participant_id, marker, intervention, treatment) %>% 
+  group_by(participant_id, marker, intervention) %>% 
+  filter(n() == 2) %>% 
+  mutate(value_diff = diff(value)) %>% 
+  mutate(value_diffCat = ifelse(value_diff > 0, "positive", "negative"))
+# add this information to the main dataset
+ids_dat <- paste(dat_markers$participant_id,     dat_markers$marker,     dat_markers$intervention)
+ids_new <- paste(dat_markersDiff$participant_id, dat_markersDiff$marker, dat_markersDiff$intervention)
+dat_markers <- dat_markers %>%
+  mutate(value_diff    = dat_markersDiff$value_diff[   match(ids_dat, ids_new)],
+         value_diffCat = dat_markersDiff$value_diffCat[match(ids_dat, ids_new)])
+```
+
+
+# Univariate analysis (plots)
+
+```{r}
+# helper function
+plot_oneMarker <- function(markerGroup_name, marker_name, y_log10 = FALSE,
+                           col_vec = col_vector, col_vec2 = col_vector2) {
+  gg <- dat_markers %>% 
+    mutate(intervention = factor(intervention,
+                                 levels = c("Fresh", "Pasteurized", "FollowUp"),
+                                 labels = c("Fresh intervention", "Pasteurized intervention", "Follow-up"))) %>% 
+    filter(marker_group == markerGroup_name,
+           marker       == marker_name) %>% 
+    ggplot(aes(x = treatment, y = value)) +
+    geom_boxplot(fill = col_vec2[tolower(markerGroup_name)], width = 0.5) +
+    geom_line(aes(group = participant_id, col = value_diffCat), alpha = .3) +
+    facet_grid(cols = vars(intervention), rows = vars(marker), scales = "free", space = "free_x") +
+    theme(axis.title.x       = element_blank(),
+          plot.title         = element_text(hjust = 0.5),
+          strip.background.y = element_rect(fill = col_vec[tolower(markerGroup_name)], color = col_vec[tolower(markerGroup_name)]),
+          strip.background.x = element_rect(fill = "gray95", color = "gray95"),
+          legend.position    = "none")
+  
+  gg <- if (y_log10) {
+    gg + scale_y_log10(paste0(marker_units[marker_name], ", on log10 scale"))
+  } else {
+    gg + ylab(marker_units[marker_name])
+  }
+  
+  gg
+}
+```
+
+
+## APO markers
+
+```{r plot APO markers}
+#| warning: false
+#| message: false
+#| fig.width: 10
+#| fig.height: 3
+
+gg_apoA <- plot_oneMarker("APO markers", "Apo A1")
+gg_apoB <- plot_oneMarker("APO markers", "Apo B")
+
+gg_apoA + gg_apoB
+```
+
+
+## Cholesterol markers
+
+```{r plot cholesterol markers}
+#| warning: false
+#| message: false
+#| fig.width: 10
+#| fig.height: 6
+
+gg_totC <- plot_oneMarker("cholesterol", "TC")    + theme(axis.text.x  = element_blank())
+gg_hdlC <- plot_oneMarker("cholesterol", "HDL-C")
+gg_ldlC <- plot_oneMarker("cholesterol", "LDL-C") + theme(strip.text.x = element_blank())
+
+(gg_totC + gg_hdlC) / (gg_ldlC + ggplot())
+```
+
+## Other markers
+
+```{r plot other markers}
+#| warning: false
+#| message: false
+#| fig.width: 10
+#| fig.height: 6
+
+gg_trigl  <- plot_oneMarker("other markers", "TAG")         + theme(axis.text.x  = element_blank())
+gg_leptin <- plot_oneMarker("other markers", "Leptin")
+gg_adipo  <- plot_oneMarker("other markers", "Adiponectin") + theme(strip.text.x = element_blank())
+
+(gg_trigl + gg_leptin) / (gg_adipo + ggplot())
+```
+
+## Calculated markers
+
+```{r plot calculated markers}
+#| warning: false
+#| message: false
+#| fig.width: 10
+#| fig.height: 12
+
+gg_ldlC_calc          <- plot_oneMarker("calculated markers", "LDL-C (calc.)")
+gg_nonHDLc            <- plot_oneMarker("calculated markers", "Non-HDL-C")
+gg_remnantC           <- plot_oneMarker("calculated markers", "REM-C")
+gg_ratio_TC_HC        <- plot_oneMarker("calculated markers", "Ratio TC / HDL-C")
+gg_ratio_LDLC_HDLC    <- plot_oneMarker("calculated markers", "Ratio LDL-C / HDL-C")
+gg_ratio_LDLC_APOB    <- plot_oneMarker("calculated markers", "Ratio LDL-C / apo B")
+gg_ratio_nonHDLc_APOB <- plot_oneMarker("calculated markers", "Ratio non-HDL-C / apo B")
+gg_ratio_TAG_HDLC     <- plot_oneMarker("calculated markers", "Ratio TAG / HDL-C")
+
+(gg_ldlC_calc + gg_nonHDLc) /
+  (gg_remnantC + gg_ratio_TC_HC) /
+  (gg_ratio_LDLC_HDLC + gg_ratio_LDLC_APOB) /
+  (gg_ratio_nonHDLc_APOB + gg_ratio_TAG_HDLC)
+```
+
+
+# Univariate analysis (table)
+
+The following table states the 'mean +/- standard deviation' for every marker at
+every timepoint of the study.
+Data are rounded as follows:
+
+- 0 digits, if the mean is greater than 50
+- 1 digit, if the mean is greater than 5,
+- 2 digits, otherwise
+
+```{r}
+#| column: page
+#| message: false
+
+# helper vector
+vector_allMarkers_named <- c(apo_markers, cholesterol_markers, other_markers, calculated_markers)
+
+# 1) fresh intervention columns
+dat_freshInt <- dat %>% 
+  select(participant_id, inter_treat, all_of(vector_allMarkers)) %>% 
+  filter(inter_treat %in% c("Baseline.Fresh","After.Fresh"))
+tab_freshInt_markers <- dat_freshInt %>% 
+  pivot_longer(cols     = all_of(vector_allMarkers),
+               names_to = "marker") %>% 
+  group_by(marker, inter_treat) %>% 
+  summarize(n_obs = sum(!is.na(value)),
+            mean  = mean(value, na.rm = TRUE),
+            sd    = sd(value, na.rm = TRUE)) %>% 
+  mutate(sd   = case_when(mean > 50 ~ round(sd, 0),
+                          mean > 5  ~ round(sd, 1),
+                          TRUE      ~ round(sd, 2)),
+         mean = case_when(mean > 50 ~ round(mean, 0),
+                          mean > 5  ~ round(mean, 1),
+                          TRUE      ~ round(mean, 2)),
+         label = paste0(mean, " +/-", sd)) %>% 
+  select(-n_obs, -mean, -sd) %>% 
+  pivot_wider(id_cols = marker, names_from = inter_treat, values_from = label) %>% 
+  mutate(marker = factor(marker, levels = vector_allMarkers)) %>% 
+  arrange(marker) %>% 
+  mutate(marker = names(vector_allMarkers_named)[match(marker, vector_allMarkers_named)],
+         marker = paste0(marker, " [", unname(marker_units)[match(marker, names(marker_units))], "]"))
+
+# add the sample size as first row
+tab_freshInt <- data.frame("marker"         = "N",
+                           "Baseline.Fresh" = length(unique(dat_freshInt$participant_id)) %>% as.character(),
+                           "After.Fresh"    = length(unique(dat_freshInt$participant_id)) %>% as.character()) %>% 
+  dplyr::bind_rows(tab_freshInt_markers)
+
+
+# 2) pasteurized intervention columns
+dat_pastInt <- dat %>% 
+  select(participant_id, inter_treat, all_of(vector_allMarkers)) %>% 
+  filter(inter_treat %in% c("Baseline.Pasteurized","After.Pasteurized"))
+tab_pastInt_markers <- dat_pastInt %>% 
+  pivot_longer(cols     = all_of(vector_allMarkers),
+               names_to = "marker") %>% 
+  group_by(marker, inter_treat) %>% 
+  summarize(n_obs = sum(!is.na(value)),
+            mean  = mean(value, na.rm = TRUE),
+            sd    = sd(value, na.rm = TRUE)) %>% 
+  mutate(sd   = case_when(mean > 50 ~ round(sd, 0),
+                          mean > 5  ~ round(sd, 1),
+                          TRUE      ~ round(sd, 2)),
+         mean = case_when(mean > 50 ~ round(mean, 0),
+                          mean > 5  ~ round(mean, 1),
+                          TRUE      ~ round(mean, 2)),
+         label = paste0(mean, " +/-", sd)) %>% 
+  select(-n_obs, -mean, -sd) %>% 
+  pivot_wider(id_cols = marker, names_from = inter_treat, values_from = label) %>% 
+  mutate(marker = factor(marker, levels = vector_allMarkers)) %>% 
+  arrange(marker) %>% 
+  mutate(marker = names(vector_allMarkers_named)[match(marker, vector_allMarkers_named)],
+         marker = paste0(marker, " [", unname(marker_units)[match(marker, names(marker_units))], "]"))
+
+# add the sample size as first row
+tab_pastInt <- data.frame("marker"               = "N",
+                          "Baseline.Pasteurized" = length(unique(dat_pastInt$participant_id)) %>% as.character(),
+                          "After.Pasteurized"    = length(unique(dat_pastInt$participant_id)) %>% as.character()) %>% 
+  dplyr::bind_rows(tab_pastInt_markers)
+
+# 3) follow-up column
+dat_followUp <- dat %>% 
+  select(participant_id, inter_treat, all_of(vector_allMarkers)) %>% 
+  filter(inter_treat == "Baseline.FollowUp")
+tab_followUp_markers <- dat_followUp %>% 
+  pivot_longer(cols     = all_of(vector_allMarkers),
+               names_to = "marker") %>% 
+  group_by(marker, inter_treat) %>% 
+  summarize(n_obs = sum(!is.na(value)),
+            mean  = mean(value, na.rm = TRUE),
+            sd    = sd(value, na.rm = TRUE)) %>% 
+  mutate(sd   = case_when(mean > 50 ~ round(sd, 0),
+                          mean > 5  ~ round(sd, 1),
+                          TRUE      ~ round(sd, 2)),
+         mean = case_when(mean > 50 ~ round(mean, 0),
+                          mean > 5  ~ round(mean, 1),
+                          TRUE      ~ round(mean, 2)),
+         label = paste0(mean, " +/-", sd)) %>% 
+  select(-n_obs, -mean, -sd) %>% 
+  pivot_wider(id_cols = marker, names_from = inter_treat, values_from = label) %>% 
+  mutate(marker = factor(marker, levels = vector_allMarkers)) %>% 
+  arrange(marker) %>% 
+  mutate(marker = names(vector_allMarkers_named)[match(marker, vector_allMarkers_named)],
+         marker = paste0(marker, " [", unname(marker_units)[match(marker, names(marker_units))], "]"))
+
+# add the sample size as first row
+tab_followUp <- data.frame("marker"            = "N",
+                           "Baseline.FollowUp" = length(unique(dat_followUp$participant_id)) %>% as.character()) %>% 
+  dplyr::bind_rows(tab_followUp_markers)
+
+
+# 4) joint table
+tab_freshInt %>% 
+  dplyr::left_join(tab_pastInt,  by = "marker") %>% 
+  dplyr::left_join(tab_followUp, by = "marker") %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+
+# Pairwise correlations
+
+##### Correlation matrix based on pairwise Spearman rank correlations
+
+```{r}
+#| column: page
+#| fig-width: 12
+#| fig-height: 12
+
+# calculate the correlation matrix
+corr_mat <- dat %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))) %>% 
+  cor(method = "spearman", use = "pairwise.complete.obs")
+
+
+# visualize the correlation matrix
+corrplot(corr_mat, type = "upper", method = "number", addgrid.col = "gray90", tl.col = "gray20")
+```
+
+
+##### Same correlation matrix limited to directly observed measures
+
+```{r}
+#| column: page
+#| fig-width: 12
+#| fig-height: 12
+
+# calculate the correlation matrix
+corr_mat <- dat %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, other_markers))) %>% 
+  cor(method = "spearman", use = "pairwise.complete.obs")
+
+
+# visualize the correlation matrix
+# png("../figures/Figure3_correlationMatrix.png", width = 1000, height = 1000)
+corrplot(corr_mat, type = "upper", method = "number", addgrid.col = "gray90",
+         tl.col = "gray20", tl.cex = 2, cl.cex = 2, number.cex = 2)
+# dev.off()
+```
+
+
+##### Additional scatterplot matrix (including linear Pearson correlations)
+
+```{r}
+#| column: page
+#| fig-width: 12
+#| fig-height: 12
+#| message: false
+#| warning: false
+
+dat %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))) %>% 
+  ggpairs(axisLabels = "none")
+```

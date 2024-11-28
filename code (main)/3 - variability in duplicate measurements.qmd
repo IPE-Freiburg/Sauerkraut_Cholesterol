@@ -1,0 +1,302 @@
+---
+title: "Sauerkraut cholesterol study - variability in duplicate measurements"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+---
+
+```{r packages}
+#| warning: false
+
+library(sauerkrautCholBuddy)
+library(SummarizedExperiment) # microbiome analysis
+library(mia)                  # microbiome analysis
+
+library(readxl)    # read Excel files
+library(dplyr)     # data handling
+library(tidyr)     # data transformation
+library(ggplot2)   # data visualization
+library(patchwork) # grid of ggplot2
+library(mgcv)      # regression model estimation
+
+library(knitr)      # print tables
+library(kableExtra) # print tables
+
+# set ggplot2 theme
+theme_set(
+  theme_minimal() +
+    theme(plot.title       = element_text(hjust = 0.5),
+          plot.subtitle    = element_text(hjust = 0.5),
+          panel.grid.minor = element_blank(),
+          plot.background  = element_rect(fill = "white", color = "white"))
+)
+```
+
+# Data preparation
+
+```{r set file paths}
+define_dataPaths()
+```
+
+```{r read data}
+#| warning: false
+#| message: false
+
+# full cholesterol data
+dat_chol <- readxl::read_excel(path_cholesterolXlsx, na = "QNS") %>% 
+  dplyr::rename(sample_id   = "SK-serum/1.000µl",
+                apo_a       = "APO-A (mg/dL)",
+                apo_b       = "APO-B (mg/dL)",
+                total_chol  = "CHOL (mg/dL)",
+                hdl_c       = "HDLC  (mg/dL)",
+                ldl_c       = "LDL-C (mg/dL)",
+                trigl       = "TRIGL (mg/dL)",
+                leptin      = "Leptin (pg/mL)",
+                adiponectin = "Total Adiponectin (ng/mL)",
+                comments    = "...10") %>% 
+  mutate(sample_id = gsub(sample_id, pattern = "SK-", replacement = ""))
+
+# manually calculate some outcome markers
+dat_chol <- dat_chol %>% 
+  mutate(ldl_c_calc         = total_chol - hdl_c - (trigl / 5),
+         nonHDL_c           = total_chol - hdl_c,
+         remnant_c          = total_chol - hdl_c - ldl_c,
+         ratio_totalC_hdlC  = total_chol / hdl_c,
+         ratio_ldlC_hdlC    = ldl_c / hdl_c,
+         ratio_ldlC_apoB    = ldl_c / apo_b,
+         ratio_nonHDLc_apoB = nonHDL_c / apo_b,
+         ratio_tag_hdlC     = trigl / hdl_c)
+```
+
+
+```{r further data preparation}
+# 1) add the subject time column, from the main experiment data
+dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_groupInfoRdata,
+                                         path_participantRdata         = path_participantRdata,
+                                         path_samplesIDxlsx            = path_samplesIDxlsx,
+                                         path_dietInfoCsv              = path_dietInfoCsv,
+                                         path_nutrientInfoCsv          = path_nutrientInfoCsv,
+                                         path_bloodMetabolomeXlsx      = path_bloodMetabolomeXlsx,
+                                         path_stoolMetabolomeXlsx      = path_stoolMetabolomeXlsx,
+                                         path_T4questXlsx              = path_T4questXlsx,
+                                         path_stoolInfoXlsx            = path_stoolInfoXlsx,
+                                         path_bodyMeasuresXlsx         = path_bodyMeasuresXlsx,
+                                         path_sampleLookupXlsx         = path_sampleLookupXlsx,
+                                         path_krautLookupXlsx          = path_krautLookupXlsx,
+                                         exclude_medicatedParticipants = FALSE,
+                                         exclude_sickParticipants      = "no exclusion")
+dat_chol <- dat_chol %>% 
+  dplyr::left_join(dat_exp %>% mutate(subject_time = paste0(participant_id, "_", timepoint)) %>% select(sample_id, subject_time),
+                   by = "sample_id") %>% 
+  select(sample_id, subject_time, everything())
+
+# 2) read the lookup data
+dat_lookupList <- readAndPrepare_lookupData(path_sampleLookupXlsx    = path_sampleLookupXlsx,
+                                            path_krautLookupXlsx     = path_krautLookupXlsx,
+                                            exclude_sickParticipants = "no exclusion")
+dat_lookup     <- dat_lookupList$dat_lookupBlood_BostonDuplicates
+
+# 3) restrict the lookup dataset to measurement pairs for which we have the duplicate measurement
+dat_lookup <- dat_lookup %>% filter(dupl_sampleID %in% dat_chol$sample_id)
+
+# 4) create the dataset only containing original measurements
+dat_orig <- dat_chol %>%
+  filter(subject_time %in% dat_lookup$orig_subjectTime) %>% 
+  arrange(subject_time)
+
+# 5) create the dataset only containing the duplicate measurements
+dat_dupl <- dat_chol %>% 
+  filter(sample_id %in% dat_lookup$dupl_sampleID) %>% 
+  dplyr::left_join(dat_lookup, by = c("sample_id" = "dupl_sampleID")) %>% 
+  arrange(orig_subjectTime) %>% 
+  select(-subject_time) %>% 
+  select(sample_id, orig_subjectTime, everything())
+
+# make sure the original and duplicate datasets are sorted identically
+# identical(dat_orig$subject_time, dat_dupl$orig_subjectTime)
+
+# remove all other objects from the workspace
+rm(list = ls()[!(ls() %in% c("dat_orig", "dat_dupl"))])
+```
+
+
+```{r lookup vectors}
+apo_markers         <- c("Apo A1" = "apo_a",
+                         "Apo B"  = "apo_b")
+cholesterol_markers <- c("TC"    = "total_chol",
+                         "HDL-C" = "hdl_c",
+                         "LDL-C" = "ldl_c")
+other_markers       <- c("TAG"         = "trigl",
+                         "Leptin"      = "leptin",
+                         "Adiponectin" = "adiponectin")
+calculated_markers  <- c("LDL-C (calc.)"           = "ldl_c_calc",
+                         "Non-HDL-C"               = "nonHDL_c",
+                         "Remnant chol."           = "remnant_c",
+                         "Ratio TC / HDL-C"        = "ratio_totalC_hdlC",
+                         "Ratio LDL-C / HDL-C"     = "ratio_ldlC_hdlC",
+                         "Ratio LDL-C / apo B"     = "ratio_ldlC_apoB",
+                         "Ratio non-HDL-C / apo B" = "ratio_nonHDLc_apoB",
+                         "Ratio TAG / HDL-C"       = "ratio_tag_hdlC")
+all_markers <- c(apo_markers, cholesterol_markers, other_markers, calculated_markers)
+
+marker_units         <- c("Apo A1"                  = "mg/dL",
+                          "Apo B"                   = "mg/dL",
+                          "TC"                      = "mg/dL",
+                          "HDL-C"                   = "mg/dL",
+                          "LDL-C"                   = "mg/dL",
+                          "TAG"                     = "mg/dL",
+                          "Leptin"                  = "pg/mL",
+                          "Adiponectin"             = "ng/mL",
+                          "LDL-C (calc.)"           = "mg/dL",
+                          "Non-HDL-C"               = "mg/dL",
+                          "Remnant chol."           = "mg/dL",
+                          "Ratio TC / HDL-C"        = "ratio",
+                          "Ratio LDL-C / HDL-C"     = "ratio",
+                          "Ratio LDL-C / apo B"     = "ratio",
+                          "Ratio non-HDL-C / apo B" = "ratio",
+                          "Ratio TAG / HDL-C"       = "ratio")
+
+col_vector  <- c("apo markers"        = "#E4F5E0",
+                 "cholesterol"        = "#FDEED9",
+                 "other markers"      = "#DBEAFB",
+                 "calculated markers" = "#EBE1F4")
+col_vector2 <- c("apo markers"        = "#C8EBC1",
+                 "cholesterol"        = "#FADEB3",
+                 "other markers"      = "#B7D4F6",
+                 "calculated markers" = "#D6C3E9")
+```
+
+
+# Check reliability
+
+The following analyses are based on the comparison of `r nrow(dat_dupl)` duplicate blood samples with each of their original blood samples, regarding all blood markers.
+
+Intra-observer reliability
+
+**Correlations**
+
+Calculating nonlinear Spearman rank correlations.
+
+```{r}
+# calculate correlations
+corrDat_list <- lapply(1:length(all_markers), function(i) {
+  marker <- unname(all_markers[i])
+  data.frame(marker      = names(all_markers)[i],
+             correlation = cor(x = dat_orig[[marker]],
+                               y = dat_dupl[[marker]],
+                               method = "spearman"))
+})
+dat_corr <- corrDat_list %>% dplyr::bind_rows()
+
+dat_corr %>% 
+  mutate(correlation = round(correlation, 2)) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+Average correlation: `r dat_corr$correlation %>% mean() %>% round(2)`
+
+
+**Mean absolute and relative differences**
+
+... between each original and duplicate measurement.  
+Relative differences are calculated by dividing the difference by the original measurement.
+
+```{r}
+diffDat_list <- lapply(1:length(all_markers), function(i) {
+  marker <- unname(all_markers[i])
+  data.frame(marker   = names(all_markers)[i],
+             abs_diff = mean(abs(dat_orig[[marker]] - dat_dupl[[marker]])),
+             rel_diff = mean(abs(dat_orig[[marker]] - dat_dupl[[marker]]) / dat_orig[[marker]]))
+})
+dat_diff <- diffDat_list %>% dplyr::bind_rows()
+
+dat_diff %>% 
+  mutate(abs_diff = round(abs_diff, 2),
+         rel_diff = paste0(round(100 * rel_diff, 0), "%")) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+Average relative difference over all markers: `r paste0(round(100 * mean(dat_diff$rel_diff), 0), "%")`
+
+**Intra-Class Correlation**
+
+NOTE: ICC estimation is quite unstable cause of the limited number of duplicate measurements, and because of the often near perfect correlations (see above) which lead to only very little remaining unexplained rest variability in the ICC models.
+
+We estimate one ICC for every one of the `r length(all_markers)` markers.  
+For each marker we first estimate the following linear mixed regression model:
+
+- dependent variable: marker value
+- independent variables: sample indicator (as fixed effect), binary indicator if 'original' or 'duplicated' sample (as random effect).
+
+Based on this model we then estimate the ICC based on the random effect variance $\sigma^2_\delta$ and the residual variance $\sigma^2_\epsilon$:
+$$
+\frac{\sigma^2_\delta}{\sigma^2_\delta + \sigma^2_\epsilon}
+$$
+
+```{r}
+# create a joint dataset
+dat_orig  <- dat_orig %>% mutate(obs_type = "original")
+dat_dupl  <- dat_dupl %>% mutate(obs_type = "duplicate", sample_id = dat_orig$sample_id)
+dat_joint <- dat_orig %>% dplyr::bind_rows(dat_dupl) %>% 
+  mutate(sample_id = factor(sample_id), obs_type = factor(obs_type))
+```
+
+```{r}
+# model estimation
+model_apoA <- gam(apo_a              ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_apoB <- gam(apo_b              ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_TC   <- gam(total_chol         ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_hdlC <- gam(hdl_c              ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_ldlC <- gam(ldl_c              ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_trig <- gam(trigl              ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_lept <- gam(leptin             ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_adip <- gam(adiponectin        ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_ldl2 <- gam(ldl_c_calc         ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_nHDL <- gam(nonHDL_c           ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_remC <- gam(remnant_c          ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_rat1 <- gam(ratio_totalC_hdlC  ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_rat2 <- gam(ratio_ldlC_hdlC    ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_rat3 <- gam(ratio_ldlC_apoB    ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_rat4 <- gam(ratio_nonHDLc_apoB ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+model_rat5 <- gam(ratio_tag_hdlC   ~ sample_id + s(obs_type, bs = "re"), data = dat_joint)
+
+
+# helper function to calculate the ICC
+calc_ICC <- function(model) {
+  sigma2 <- model$sig2
+  delta  <- mgcv::gam.vcomp(model) %>% unname()
+  delta2 <- delta^2
+  icc    <- delta2 / (delta2 + sigma2)
+  return(icc)
+}
+
+# create an overview table
+dat_ICC <- data.frame(marker = names(all_markers),
+                      ICC    = c(calc_ICC(model_apoA),
+                                 calc_ICC(model_apoB),
+                                 calc_ICC(model_TC),
+                                 calc_ICC(model_hdlC),
+                                 calc_ICC(model_ldlC),
+                                 calc_ICC(model_trig),
+                                 calc_ICC(model_lept),
+                                 calc_ICC(model_adip),
+                                 calc_ICC(model_ldl2),
+                                 calc_ICC(model_nHDL),
+                                 calc_ICC(model_remC),
+                                 calc_ICC(model_rat1),
+                                 calc_ICC(model_rat2),
+                                 calc_ICC(model_rat3),
+                                 calc_ICC(model_rat4),
+                                 calc_ICC(model_rat5)))
+
+dat_ICC %>% 
+  mutate(ICC = round(ICC, 2)) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+Average ICC: `r dat_ICC$ICC %>% mean() %>% round(2)`
