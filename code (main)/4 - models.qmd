@@ -5,6 +5,8 @@ format:
     toc: true
     code-fold: true
     embed-resources: true
+editor_options: 
+  chunk_output_type: console
 ---
 
 ```{r packages}
@@ -2160,15 +2162,15 @@ plot_dat_gaussian <- results_dat %>%
   filter(model_type  == "Gaussian",
          param_group == "intervention") %>% 
   mutate(parameter = factor(parameter, levels = c("interventionFresh", "interventionPasteurized"),
-                            labels = c("Fresh", "Pasteurized")),
+                            labels = c("Fresh\nsauerkraut", "Pasteurised\nsauerkraut")),
          model     = factor(model, levels = levels(model),
                             labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")))
 ylim_gaussianInt <- c(-1, 1) * max(abs(c(plot_dat_gaussian$CI_lower_standardized, plot_dat_gaussian$CI_upper_standardized)))
 gg_gaussian <- plot_dat_gaussian %>% 
   ggplot(aes(x = model, y = estimate_standardized)) +
   geom_hline(yintercept = 0, linetype = 2, col = "gray30") +
-  geom_pointrange(aes(ymin = CI_lower_standardized, ymax = CI_upper_standardized), color = "gray20") +
-  geom_point(color = "gray20") +
+  geom_pointrange(aes(ymin = CI_lower_standardized, ymax = CI_upper_standardized), color = "gray30") +
+  geom_point(color = "gray30") +
   scale_y_continuous("Standardized estimate", limits = ylim_gaussianInt) +
   facet_wrap(~ parameter) +
   ggtitle("Intervention effects in Gaussian models", "with uncorrected 95% confidence intervals") +
@@ -2185,19 +2187,24 @@ ylim_logInt <- c(.89,1.11)
 plot_dat_exp <- results_dat %>% 
   filter(model_type  != "Gaussian",
          param_group == "intervention") %>% 
-  mutate(parameter = factor(parameter, levels = c("interventionFresh", "interventionPasteurized"),
-                            labels = c("Fresh sauerkraut", "Pasteurized sauerkraut")),
-         model     = factor(model, levels = levels(model),
-                            labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")))
+  mutate(parameter  = factor(parameter, levels = c("interventionFresh", "interventionPasteurized"),
+                             labels = c("Fresh sauerkraut", "Pasteurised sauerkraut")),
+         model      = factor(model, levels = levels(model),
+                             labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")),
+         model      = relevel(model, ref = "LDL-C"),
+         model_type = case_when(model == "LDL-C" ~ "main parameter",
+                                TRUE             ~ "secondary parameter"),
+         model_type = factor(model_type))
 gg_exp <- plot_dat_exp %>% 
   ggplot(aes(x = model, y = exp_estimate)) +
   geom_hline(yintercept = 1, linetype = 2, col = "gray30") +
-  geom_pointrange(aes(ymin = exp_CIlower, ymax = exp_CIupper), color = "gray20") +
-  geom_point(color = "gray20") +
+  geom_pointrange(aes(ymin = exp_CIlower, ymax = exp_CIupper, color = model_type)) +
+  geom_point(aes(color = model_type)) +
   scale_y_continuous("Estimate, on log2 scale", trans = "log2", limits = ylim_logInt,
                      breaks = c(.9, .94, .98, 1, 1.02, 1.06, 1.1),
                      labels = c("-10%", "-6%", "-2%", "0", "+2%", "+6%", "+10%"),
                      minor_breaks = c(.92, .96, 1.04, 1.08)) +
+  scale_color_manual(values = c("dodgerblue3", "gray30")) +
   facet_wrap(~ parameter) +
   ggtitle("Intervention effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
@@ -2718,10 +2725,12 @@ gg1 <- gg_gaussian +
         plot.tag           = element_text(size = 18),
         plot.title         = element_blank(),
         plot.subtitle      = element_blank(),
+        strip.text         = element_text(size = 14),
         panel.grid.major.x = element_blank(),
         panel.grid.minor   = element_blank(),
         axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
-        axis.title.x       = element_blank())
+        axis.title.x       = element_blank(),
+        axis.title.y       = element_text(size = 14))
 gg2 <- gg_exp +
   labs(tag = "(B)") +
   theme_minimal(base_size = 16) +
@@ -2729,24 +2738,27 @@ gg2 <- gg_exp +
         plot.tag           = element_text(size = 18),
         plot.title         = element_blank(),
         plot.subtitle      = element_blank(),
+        strip.text         = element_text(size = 14),
         panel.grid.major.x = element_blank(),
         panel.grid.minor   = element_blank(),
         axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
-        axis.title.x       = element_blank())
+        axis.title.x       = element_blank(),
+        axis.title.y       = element_text(size = 14),
+        legend.position    = "none")
 
 gg1 + gg2 +
   patchwork::plot_layout(nrow = 1, widths = c(.23,.77))
-# ggsave("../figures/Figure4_modelResults.png", width = 13, height = 5)
+# ggsave("../figures/Figure3_modelResults.png", width = 13, height = 5)
 ```
 
 ## Covariate effects
 
 ```{r}
 #| fig.width: 8
-#| fig.height: 10
+#| fig.height: 4
 
-# 1) effects of Gaussian models
-gg1 <- results_dat %>% 
+# effects of Gaussian models
+results_dat %>% 
   filter(model_type  == "Gaussian",
          param_group %in% c("phase", "gender", "age", "BMI")) %>% 
   mutate(parameter = factor(parameter,
@@ -2758,15 +2770,21 @@ gg1 <- results_dat %>%
   geom_point(color = "gray20") +
   scale_y_continuous("standardized estimate") +
   facet_wrap(~ parameter) +
-  ggtitle("Covariate effects in Normal models") +
+  ggtitle("Covariate effects in Gaussian models") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.major.x = element_blank(),
         legend.position    = "none")
+# ggsave("../figures/FigureS1_controlVariables_additive.png", width = 8, height = 4)
+```
 
 
-# 2) effects of log Gaussian and Gamma models
-gg2 <- results_dat %>% 
+```{r}
+#| fig.width: 8
+#| fig.height: 8
+
+# effects of log Gaussian and Gamma models
+results_dat %>% 
   filter(model_type  != "Gaussian",
          param_group %in% c("phase", "gender", "age", "BMI")) %>% 
   mutate(parameter = factor(parameter,
@@ -2780,13 +2798,10 @@ gg2 <- results_dat %>%
                      breaks = c(.8, .9, 1, 1.1, 1.2, 1.5, 2, 3, 4, 5),
                      labels = c("-20%", "-10%", "0", "+10%", "+20%", "+50%", "+100%", "+200%", "+300%", "+400%")) +
   facet_wrap(~ parameter) +
-  ggtitle("Covariate effects in log Normal and Gamma models") +
+  ggtitle("Covariate effects in log Gaussian and Gamma models") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.major.x = element_blank(),
         legend.position    = "none")
-
-# joint plot
-gg1 / gg2
-# ggsave("models_controlVariables.png", width = 8, height = 10)
+# ggsave("../figures/FigureS2_controlVariables_exponential.png", width = 8, height = 8)
 ```
