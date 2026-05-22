@@ -145,9 +145,16 @@ dat <- dat %>%
   filter(participant_id %in% participantIDs_toKeep) %>% 
   mutate(participant_id = droplevels(participant_id))
 
+part_del <- unique(dat0$participant_id[!(dat0$participant_id %in% dat$participant_id)])
+# SK016 SK010 SK041 SK042 SK072
+sub_part_del <- subset(dat0, participant_id %in% part_del)
+sub_part_del <- sub_part_del %>% arrange(participant_id)
+subset(sub_part_del, participant_id %in% c("SK010", "SK041", "SK072"))[,c("participant_id", "timepoint", markers)]
+subset(sub_part_del, participant_id %in% c("SK016", "SK042"))[,c("participant_id", "timepoint", markers)]
+sub_part_del[c("SK016", "SK042"),c("participant_id", "timepoint", markers)]
 
-# delete all objects that aren't needed in the following
-rm(list = ls()[!(ls() %in% c("dat","markers"))])
+# # delete all objects that aren't needed in the following
+# rm(list = ls()[!(ls() %in% c("dat","markers"))])
 ```
 
 

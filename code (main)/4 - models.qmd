@@ -259,7 +259,7 @@ estimate_model <- function(dat, y, family = gaussian(), transformation = identit
   covar_string <- paste0("~ intervention +",
                          ifelse(interaction_string == "", "", paste(interaction_string, "+")),
                          ifelse(add_groupVar, "group + ", ""),
-                         "phase + gender + age_centered50 + bmi_centered25 + s(participant_id, bs = 're')")
+                         "phase +gender + age_centered50 + bmi_centered25 + s(participant_id, bs = 're')")
   
   paste(y, covar_string) %>% formula() %>% 
     gam(method = estimation_method, data = dat, family = family)
@@ -561,6 +561,7 @@ pTab_ldl <- data.frame(model      = "LDL-C",
                                              summary(m_ldl_int)$p.pv["interventionFresh"])))
 ```
 
+
 ##### p-value group variable
 
 Testwise adding the experimental group ('fresh first' vs. 'pasteurized first' ) variable to the final model
@@ -595,7 +596,7 @@ outputList_apoA$gg_residuals
 mgcViz::gridPrint(outputList_apoA$qq_gaussian, outputList_apoA$qq_gaussianLog, outputList_apoA$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -603,10 +604,14 @@ mgcViz::gridPrint(outputList_apoA$qq_gaussian, outputList_apoA$qq_gaussianLog, o
 #| fig.width: 8
 #| fig.height: 4
 
-m_apoA <- outputList_apoA$model_gamma
+m_apoA <- outputList_apoA$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_apoA) %>% 
-  mutate(pvalue       = case_when(param == "(Intercept)" ~ "-",
+  mutate(coef_exp = exp(coef),
+         se_exp   = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue = case_when(param == "(Intercept)" ~ "-",
                                   TRUE                   ~ pvalue %>% round(4) %>% as.character()),
          across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
   select(!contains("pvalue"), pvalue) %>% 
@@ -615,13 +620,15 @@ APCtools:::extract_summary_linearEffects(m_apoA) %>%
 APCtools::plot_linearEffects(m_apoA)
 
 # save the interaction models for later use for visualization
-m_apoA_sexInt            <- outputList_apoA$model_gamma_sexInt
-m_apoA_sexInt_changedRef <- outputList_apoA$model_gamma_sexInt_changedRef
-m_apoA_ageInt            <- outputList_apoA$model_gamma_ageInt
-m_apoA_ageInt_changedRef <- outputList_apoA$model_gamma_ageInt_changedRef
-m_apoA_bmiInt            <- outputList_apoA$model_gamma_bmiInt
-m_apoA_bmiInt_changedRef <- outputList_apoA$model_gamma_bmiInt_changedRef
+m_apoA_sexInt            <- outputList_apoA$model_gaussianLog_sexInt
+m_apoA_sexInt_changedRef <- outputList_apoA$model_gaussianLog_sexInt_changedRef
+m_apoA_ageInt            <- outputList_apoA$model_gaussianLog_ageInt
+m_apoA_ageInt_changedRef <- outputList_apoA$model_gaussianLog_ageInt_changedRef
+m_apoA_bmiInt            <- outputList_apoA$model_gaussianLog_bmiInt
+m_apoA_bmiInt_changedRef <- outputList_apoA$model_gaussianLog_bmiInt_changedRef
 ```
+
+
 
 ##### Effect fresh vs. pasteurized intervention with uncorrected p-value
 
@@ -629,16 +636,22 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_apoA_int <- outputList_apoA$model_gamma_pastIntRef
+m_apoA_int <- outputList_apoA$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_apoA_int) %>% 
   filter(param == "interventionFresh") %>% 
-  mutate(pvalue = round(pvalue, 4),
+  mutate(coef_exp     = exp(coef),
+         se_exp       = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue = round(pvalue, 4),
          across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
-  select(!contains("pvalue"), pvalue, -se) %>% 
+  select(!contains("pvalue"), pvalue, -contains("se"), -coef, -CI_lower, -CI_upper) %>% 
   kable() %>% 
   kable_styling()
 ```
+
+
 
 ```{r}
 # create a joint table of the intervention effect p-values, including correction for multiple testing
@@ -649,6 +662,7 @@ pTab_apoA <- data.frame(model      = "Apo A1",
                                               summary(m_apoA_int)$p.pv["interventionFresh"]))) %>% 
   mutate(pvalue_corrected = p.adjust(pvalue, method = "BH"))
 ```
+
 
 ##### p-value group variable
 
@@ -683,7 +697,7 @@ outputList_apoB$gg_residuals
 mgcViz::gridPrint(outputList_apoB$qq_gaussian, outputList_apoB$qq_gaussianLog, outputList_apoB$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -691,7 +705,7 @@ mgcViz::gridPrint(outputList_apoB$qq_gaussian, outputList_apoB$qq_gaussianLog, o
 #| fig.width: 8
 #| fig.height: 4
 
-m_apoB <- outputList_apoB$model_gamma
+m_apoB <- outputList_apoB$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_apoB) %>% 
   mutate(coef_exp = exp(coef),
@@ -707,13 +721,15 @@ APCtools:::extract_summary_linearEffects(m_apoB) %>%
 APCtools::plot_linearEffects(m_apoB)
 
 # save the interaction models for later use for visualization
-m_apoB_sexInt            <- outputList_apoB$model_gamma_sexInt
-m_apoB_sexInt_changedRef <- outputList_apoB$model_gamma_sexInt_changedRef
-m_apoB_ageInt            <- outputList_apoB$model_gamma_ageInt
-m_apoB_ageInt_changedRef <- outputList_apoB$model_gamma_ageInt_changedRef
-m_apoB_bmiInt            <- outputList_apoB$model_gamma_bmiInt
-m_apoB_bmiInt_changedRef <- outputList_apoB$model_gamma_bmiInt_changedRef
+m_apoB_sexInt            <- outputList_apoB$model_gaussianLog_sexInt
+m_apoB_sexInt_changedRef <- outputList_apoB$model_gaussianLog_sexInt_changedRef
+m_apoB_ageInt            <- outputList_apoB$model_gaussianLog_ageInt
+m_apoB_ageInt_changedRef <- outputList_apoB$model_gaussianLog_ageInt_changedRef
+m_apoB_bmiInt            <- outputList_apoB$model_gaussianLog_bmiInt
+m_apoB_bmiInt_changedRef <- outputList_apoB$model_gaussianLog_bmiInt_changedRef
 ```
+
+
 
 ##### Effect fresh vs. pasteurized intervention with uncorrected p-value
 
@@ -721,7 +737,7 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_apoB_int <- outputList_apoB$model_gamma_pastIntRef
+m_apoB_int <- outputList_apoB$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_apoB_int) %>% 
   filter(param == "interventionFresh") %>% 
@@ -780,7 +796,7 @@ outputList_chol$gg_residuals
 mgcViz::gridPrint(outputList_chol$qq_gaussian, outputList_chol$qq_gaussianLog, outputList_chol$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -788,7 +804,7 @@ mgcViz::gridPrint(outputList_chol$qq_gaussian, outputList_chol$qq_gaussianLog, o
 #| fig.width: 8
 #| fig.height: 4
 
-m_chol <- outputList_chol$model_gamma
+m_chol <- outputList_chol$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_chol) %>% 
   mutate(coef_exp = exp(coef),
@@ -804,12 +820,12 @@ APCtools:::extract_summary_linearEffects(m_chol) %>%
 APCtools::plot_linearEffects(m_chol)
 
 # save the interaction models for later use for visualization
-m_chol_sexInt            <- outputList_chol$model_gamma_sexInt
-m_chol_sexInt_changedRef <- outputList_chol$model_gamma_sexInt_changedRef
-m_chol_ageInt            <- outputList_chol$model_gamma_ageInt
-m_chol_ageInt_changedRef <- outputList_chol$model_gamma_ageInt_changedRef
-m_chol_bmiInt            <- outputList_chol$model_gamma_bmiInt
-m_chol_bmiInt_changedRef <- outputList_chol$model_gamma_bmiInt_changedRef
+m_chol_sexInt            <- outputList_chol$model_gaussianLog_sexInt
+m_chol_sexInt_changedRef <- outputList_chol$model_gaussianLog_sexInt_changedRef
+m_chol_ageInt            <- outputList_chol$model_gaussianLog_ageInt
+m_chol_ageInt_changedRef <- outputList_chol$model_gaussianLog_ageInt_changedRef
+m_chol_bmiInt            <- outputList_chol$model_gaussianLog_bmiInt
+m_chol_bmiInt_changedRef <- outputList_chol$model_gaussianLog_bmiInt_changedRef
 ```
 
 
@@ -819,7 +835,7 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_chol_int <- outputList_chol$model_gamma_pastIntRef
+m_chol_int <- outputList_chol$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_chol_int) %>% 
   filter(param == "interventionFresh") %>% 
@@ -973,7 +989,7 @@ outputList_trigl$gg_residuals
 mgcViz::gridPrint(outputList_trigl$qq_gaussian, outputList_trigl$qq_gaussianLog, outputList_trigl$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -981,7 +997,7 @@ mgcViz::gridPrint(outputList_trigl$qq_gaussian, outputList_trigl$qq_gaussianLog,
 #| fig.width: 8
 #| fig.height: 4
 
-m_trigl <- outputList_trigl$model_gamma
+m_trigl <- outputList_trigl$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_trigl) %>% 
   mutate(coef_exp = exp(coef),
@@ -997,12 +1013,12 @@ APCtools:::extract_summary_linearEffects(m_trigl) %>%
 APCtools::plot_linearEffects(m_trigl)
 
 # save the interaction models for later use for visualization
-m_trigl_sexInt            <- outputList_trigl$model_gamma_sexInt
-m_trigl_sexInt_changedRef <- outputList_trigl$model_gamma_sexInt_changedRef
-m_trigl_ageInt            <- outputList_trigl$model_gamma_ageInt
-m_trigl_ageInt_changedRef <- outputList_trigl$model_gamma_ageInt_changedRef
-m_trigl_bmiInt            <- outputList_trigl$model_gamma_bmiInt
-m_trigl_bmiInt_changedRef <- outputList_trigl$model_gamma_bmiInt_changedRef
+m_trigl_sexInt            <- outputList_trigl$model_gaussianLog_sexInt
+m_trigl_sexInt_changedRef <- outputList_trigl$model_gaussianLog_sexInt_changedRef
+m_trigl_ageInt            <- outputList_trigl$model_gaussianLog_ageInt
+m_trigl_ageInt_changedRef <- outputList_trigl$model_gaussianLog_ageInt_changedRef
+m_trigl_bmiInt            <- outputList_trigl$model_gaussianLog_bmiInt
+m_trigl_bmiInt_changedRef <- outputList_trigl$model_gaussianLog_bmiInt_changedRef
 ```
 
 ##### Effect fresh vs. pasteurized intervention with uncorrected p-value
@@ -1011,7 +1027,7 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_trigl_int <- outputList_trigl$model_gamma_pastIntRef
+m_trigl_int <- outputList_trigl$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_trigl_int) %>% 
   filter(param == "interventionFresh") %>% 
@@ -1035,6 +1051,7 @@ pTab_trigl <- data.frame(model      = "TAG",
                                                summary(m_trigl_int)$p.pv["interventionFresh"]))) %>% 
   mutate(pvalue_corrected = p.adjust(pvalue, method = "BH"))
 ```
+
 
 ##### p-value group variable
 
@@ -1544,7 +1561,7 @@ outputList_ratio_totalC_hdlC$gg_residuals
 mgcViz::gridPrint(outputList_ratio_totalC_hdlC$qq_gaussian, outputList_ratio_totalC_hdlC$qq_gaussianLog, outputList_ratio_totalC_hdlC$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -1552,7 +1569,7 @@ mgcViz::gridPrint(outputList_ratio_totalC_hdlC$qq_gaussian, outputList_ratio_tot
 #| fig.width: 8
 #| fig.height: 4
 
-m_ratio_totalC_hdlC <- outputList_ratio_totalC_hdlC$model_gamma
+m_ratio_totalC_hdlC <- outputList_ratio_totalC_hdlC$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_ratio_totalC_hdlC) %>% 
   mutate(coef_exp = exp(coef),
@@ -1568,12 +1585,12 @@ APCtools:::extract_summary_linearEffects(m_ratio_totalC_hdlC) %>%
 APCtools::plot_linearEffects(m_ratio_totalC_hdlC)
 
 # save the interaction models for later use for visualization
-m_ratio_totalC_hdlC_sexInt            <- outputList_ratio_totalC_hdlC$model_gamma_sexInt
-m_ratio_totalC_hdlC_sexInt_changedRef <- outputList_ratio_totalC_hdlC$model_gamma_sexInt_changedRef
-m_ratio_totalC_hdlC_ageInt            <- outputList_ratio_totalC_hdlC$model_gamma_ageInt
-m_ratio_totalC_hdlC_ageInt_changedRef <- outputList_ratio_totalC_hdlC$model_gamma_ageInt_changedRef
-m_ratio_totalC_hdlC_bmiInt            <- outputList_ratio_totalC_hdlC$model_gamma_bmiInt
-m_ratio_totalC_hdlC_bmiInt_changedRef <- outputList_ratio_totalC_hdlC$model_gamma_bmiInt_changedRef
+m_ratio_totalC_hdlC_sexInt            <- outputList_ratio_totalC_hdlC$model_gaussianLog_sexInt
+m_ratio_totalC_hdlC_sexInt_changedRef <- outputList_ratio_totalC_hdlC$model_gaussianLog_sexInt_changedRef
+m_ratio_totalC_hdlC_ageInt            <- outputList_ratio_totalC_hdlC$model_gaussianLog_ageInt
+m_ratio_totalC_hdlC_ageInt_changedRef <- outputList_ratio_totalC_hdlC$model_gaussianLog_ageInt_changedRef
+m_ratio_totalC_hdlC_bmiInt            <- outputList_ratio_totalC_hdlC$model_gaussianLog_bmiInt
+m_ratio_totalC_hdlC_bmiInt_changedRef <- outputList_ratio_totalC_hdlC$model_gaussianLog_bmiInt_changedRef
 ```
 
 ##### Effect fresh vs. pasteurized intervention with uncorrected p-value
@@ -1582,7 +1599,7 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_ratio_totalC_hdlC_int <- outputList_ratio_totalC_hdlC$model_gamma_pastIntRef
+m_ratio_totalC_hdlC_int <- outputList_ratio_totalC_hdlC$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_ratio_totalC_hdlC_int) %>% 
   filter(param == "interventionFresh") %>% 
@@ -1921,7 +1938,7 @@ outputList_ratio_tag_hdlC$gg_residuals
 mgcViz::gridPrint(outputList_ratio_tag_hdlC$qq_gaussian, outputList_ratio_tag_hdlC$qq_gaussianLog, outputList_ratio_tag_hdlC$qq_gamma, nrow = 1)
 ```
 
-## Final model (Gamma)
+## Final model (log Gaussian)
 
 ##### Estimated effects with uncorrected p-values
 
@@ -1929,7 +1946,7 @@ mgcViz::gridPrint(outputList_ratio_tag_hdlC$qq_gaussian, outputList_ratio_tag_hd
 #| fig.width: 8
 #| fig.height: 4
 
-m_ratio_tag_hdlC <- outputList_ratio_tag_hdlC$model_gamma
+m_ratio_tag_hdlC <- outputList_ratio_tag_hdlC$model_gaussianLog
 
 APCtools:::extract_summary_linearEffects(m_ratio_tag_hdlC) %>% 
   mutate(coef_exp = exp(coef),
@@ -1945,12 +1962,12 @@ APCtools:::extract_summary_linearEffects(m_ratio_tag_hdlC) %>%
 APCtools::plot_linearEffects(m_ratio_tag_hdlC)
 
 # save the interaction models for later use for visualization
-m_ratio_tag_hdlC_sexInt            <- outputList_ratio_tag_hdlC$model_gamma_sexInt
-m_ratio_tag_hdlC_sexInt_changedRef <- outputList_ratio_tag_hdlC$model_gamma_sexInt_changedRef
-m_ratio_tag_hdlC_ageInt            <- outputList_ratio_tag_hdlC$model_gamma_ageInt
-m_ratio_tag_hdlC_ageInt_changedRef <- outputList_ratio_tag_hdlC$model_gamma_ageInt_changedRef
-m_ratio_tag_hdlC_bmiInt            <- outputList_ratio_tag_hdlC$model_gamma_bmiInt
-m_ratio_tag_hdlC_bmiInt_changedRef <- outputList_ratio_tag_hdlC$model_gamma_bmiInt_changedRef
+m_ratio_tag_hdlC_sexInt <- outputList_ratio_tag_hdlC$model_gaussianLog_sexInt
+m_ratio_tag_hdlC_sexInt_changedRef <- outputList_ratio_tag_hdlC$model_gaussianLog_sexInt_changedRef
+m_ratio_tag_hdlC_ageInt <- outputList_ratio_tag_hdlC$model_gaussianLog_ageInt
+m_ratio_tag_hdlC_ageInt_changedRef <- outputList_ratio_tag_hdlC$model_gaussianLog_ageInt_changedRef
+m_ratio_tag_hdlC_bmiInt <- outputList_ratio_tag_hdlC$model_gaussianLog_bmiInt
+m_ratio_tag_hdlC_bmiInt_changedRef <- outputList_ratio_tag_hdlC$model_gaussianLog_bmiInt_changedRef
 ```
 
 ##### Effect fresh vs. pasteurized intervention with uncorrected p-value
@@ -1959,7 +1976,7 @@ When using 'pasteurized intervention' as the reference category in the final mod
 the following 'fresh intervention' effect is estimated:
 
 ```{r}
-m_ratio_tag_hdlC_int <- outputList_ratio_tag_hdlC$model_gamma_pastIntRef
+m_ratio_tag_hdlC_int <- outputList_ratio_tag_hdlC$model_gaussianLog_pastIntRef
 
 APCtools:::extract_summary_linearEffects(m_ratio_tag_hdlC_int) %>% 
   filter(param == "interventionFresh") %>% 
@@ -1997,6 +2014,8 @@ leads to p-value `r round(outputList_ratio_tag_hdlC$pvalue_groupVar_gamma, 4)`.
 # create a joint vector of all variables
 model_names <- c(apo_markers, cholesterol_markers, other_markers, calculated_markers)
 # create a model list
+
+### Intervention vs baseline
 model_list <- list("Apo A1"                  = m_apoA,
                    "Apo B"                   = m_apoB,
                    "TC"                      = m_chol,
@@ -2013,6 +2032,25 @@ model_list <- list("Apo A1"                  = m_apoA,
                    "Ratio LDL-C / apo B"     = m_ratio_ldlC_apoB,
                    "Ratio non-HDL-C / apo B" = m_ratio_nonHDLc_apoB,
                    "Ratio TAG / HDL-C"       = m_ratio_tag_hdlC)
+
+### Fresh vs pasteurized
+model_list_int <- list("Apo A1"                  = m_apoA_int,
+                       "Apo B"                   = m_apoB_int,
+                       "TC"                      = m_chol_int,
+                       "HDL-C"                   = m_hdl_int,
+                       "LDL-C"                   = m_ldl_int,
+                       "TAG"                     = m_trigl_int,
+                       "Leptin"                  = m_leptin_int,
+                       "Adiponectin"             = m_adino_int,
+                       "LDL-C (calc.)"           = m_LDLcCalc_int,
+                       "Non-HDL-C"               = m_nonHDL_c_int,
+                       "REM-C"                   = m_remnant_c_int,
+                       "Ratio TC / HDL-C"        = m_ratio_totalC_hdlC_int,
+                       "Ratio LDL-C / HDL-C"     = m_ratio_ldlC_hdlC_int,
+                       "Ratio LDL-C / apo B"     = m_ratio_ldlC_apoB_int,
+                       "Ratio non-HDL-C / apo B" = m_ratio_nonHDLc_apoB_int,
+                       "Ratio TAG / HDL-C"       = m_ratio_tag_hdlC_int)
+
 model_sexInt_list <- list("Apo A1"                  = list(m_apoA_sexInt, m_apoA_sexInt_changedRef),
                           "Apo B"                   = list(m_apoB_sexInt, m_apoB_sexInt_changedRef),
                           "TC"                      = list(m_chol_sexInt, m_chol_sexInt_changedRef),
@@ -2062,22 +2100,22 @@ model_bmiInt_list <- list("Apo A1"                  = list(m_apoA_bmiInt, m_apoA
                           "Ratio non-HDL-C / apo B" = list(m_ratio_nonHDLc_apoB_bmiInt, m_ratio_nonHDLc_apoB_bmiInt_changedRef),
                           "Ratio TAG / HDL-C"       = list(m_ratio_tag_hdlC_bmiInt, m_ratio_tag_hdlC_bmiInt_changedRef))
 # create a lookup list for the final model type
-modelType_list <- list("Apo A1"                  = "Gamma",
-                       "Apo B"                   = "Gamma",
-                       "TC"                      = "Gamma",
+modelType_list <- list("Apo A1"                  = "log Gaussian",
+                       "Apo B"                   = "log Gaussian",
+                       "TC"                      = "log Gaussian",
                        "HDL-C"                   = "log Gaussian",
                        "LDL-C"                   = "log Gaussian",
-                       "TAG"                     = "Gamma",
+                       "TAG"                     = "log Gaussian",
                        "Leptin"                  = "log Gaussian",
                        "Adiponectin"             = "log Gaussian",
                        "LDL-C (calc.)"           = "log Gaussian",
                        "Non-HDL-C"               = "log Gaussian",
                        "REM-C"                   = "Gaussian",
-                       "Ratio TC / HDL-C"        = "Gamma",
+                       "Ratio TC / HDL-C"        = "log Gaussian",
                        "Ratio LDL-C / HDL-C"     = "log Gaussian",
                        "Ratio LDL-C / apo B"     = "Gaussian",
                        "Ratio non-HDL-C / apo B" = "log Gaussian",
-                       "Ratio TAG / HDL-C"       = "Gamma")
+                       "Ratio TAG / HDL-C"       = "log Gaussian")
 
 
 # overview table
@@ -2092,6 +2130,8 @@ data.frame(Model              = names(model_list),
 # Joint plot of all effects
 
 ```{r prepare all model results in one dataset}
+### Intervention vs baseline
+
 # create a results table with all effects
 modelResults_list <- lapply(names(model_names), function(x) {
   
@@ -2151,26 +2191,89 @@ results_dat <- modelResults_list %>% bind_rows() %>%
 ```
 
 
+```{r prepare all model results in one dataset Fresh vs pasteurized}
+### Fresh vs pasteurized
+
+# create a results table with all effects
+modelResults_list <- lapply(names(model_names), function(x) {
+  
+  variable   <- model_names[x] %>% unname()
+  model      <- model_list_int[[x]] #### modification
+  model_type <- modelType_list[[x]]
+  
+  log_wasApplied <- (model_type %in% c("Gamma", "log Gaussian"))
+  
+  results_dat <- summary(model)$p.table %>% 
+    as.data.frame() %>% 
+    mutate(parameter   = row.names(.),
+           param_group = case_when(parameter %in% c("interventionFresh", "interventionPasteurized") ~ "intervention",
+                                   grepl("carry_over", parameter)                                   ~ "carry-over",
+                                   grepl("phase", parameter)                                        ~ "phase",
+                                   grepl("gender", parameter)                                       ~ "gender",
+                                   grepl("bmi", parameter)                                          ~ "BMI",
+                                   grepl("age", parameter)                                          ~ "age",
+                                   TRUE                                                             ~ parameter)) %>% 
+    dplyr::rename(estimate   = "Estimate",
+                  se         = "Std. Error",
+                  pvalue     = "Pr(>|t|)") %>% 
+    mutate(model      = x,
+           model_type = model_type,
+           CI_lower   = estimate - qnorm(0.975) * se,
+           CI_upper   = estimate + qnorm(0.975) * se)
+  
+  if (!log_wasApplied) { # standardize the effects by the standard deviation of the response variable
+    results_dat <- results_dat %>% 
+      mutate(y_sd = sd(dat_model[[variable]], na.rm = TRUE),
+             estimate_standardized = estimate / y_sd,
+             se_standardized       = se / y_sd,
+             CI_lower_standardized = estimate_standardized - qnorm(0.975) * se_standardized,
+             CI_upper_standardized = estimate_standardized + qnorm(0.975) * se_standardized)
+
+  } else { # exponentiate the effects
+    results_dat <- results_dat %>% 
+      mutate(exp_estimate = exp(estimate),
+             exp_CIlower  = exp(CI_lower),
+             exp_CIupper  = exp(CI_upper),
+             y_sd = NA)
+  }
+  
+  results_dat <- results_dat %>% 
+    select(model, model_type, param_group, parameter, y_sd, estimate, CI_lower, CI_upper, pvalue, contains("standardized"), contains("exp"))
+  row.names(results_dat) <- NULL
+  
+  return(results_dat)
+})
+results_dat_int <- modelResults_list %>% bind_rows() %>% 
+  mutate(model       = factor(model, levels = names(model_names)),
+         model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
+                                 model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(other_markers)       ~ "other markers",
+                                 TRUE                                  ~ "calc. markers"),
+         model_group = factor(model_group, levels = names(col_vector)))
+```
+
 ## Intervention effects
 
 ```{r}
 #| fig.width: 8
 #| fig.height: 5
 
+### Intervention vs baseline
+
 # 1) effects of Gaussian models
 plot_dat_gaussian <- results_dat %>% 
   filter(model_type  == "Gaussian",
          param_group == "intervention") %>% 
   mutate(parameter = factor(parameter, levels = c("interventionFresh", "interventionPasteurized"),
-                            labels = c("Fresh\nsauerkraut", "Pasteurised\nsauerkraut")),
+                            labels = c("Fresh\nsauerkraut", "Pasteurized\nsauerkraut")),
          model     = factor(model, levels = levels(model),
                             labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")))
 ylim_gaussianInt <- c(-1, 1) * max(abs(c(plot_dat_gaussian$CI_lower_standardized, plot_dat_gaussian$CI_upper_standardized)))
 gg_gaussian <- plot_dat_gaussian %>% 
   ggplot(aes(x = model, y = estimate_standardized)) +
-  geom_hline(yintercept = 0, linetype = 2, col = "gray30") +
-  geom_pointrange(aes(ymin = CI_lower_standardized, ymax = CI_upper_standardized), color = "gray30") +
-  geom_point(color = "gray30") +
+  geom_hline(yintercept = 0, linetype = 2, col = "gray30", linewidth  = 0.5) +
+  geom_pointrange(aes(ymin = CI_lower_standardized, ymax = CI_upper_standardized), color = "gray30", linewidth = 0.6, size=0.4) +
+  geom_point(color = "gray30", size= 0.4) +
   scale_y_continuous("Standardized estimate", limits = ylim_gaussianInt) +
   facet_wrap(~ parameter) +
   ggtitle("Intervention effects in Gaussian models", "with uncorrected 95% confidence intervals") +
@@ -2188,7 +2291,7 @@ plot_dat_exp <- results_dat %>%
   filter(model_type  != "Gaussian",
          param_group == "intervention") %>% 
   mutate(parameter  = factor(parameter, levels = c("interventionFresh", "interventionPasteurized"),
-                             labels = c("Fresh sauerkraut", "Pasteurised sauerkraut")),
+                             labels = c("Fresh sauerkraut", "Pasteurized sauerkraut")),
          model      = factor(model, levels = levels(model),
                              labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")),
          model      = relevel(model, ref = "LDL-C"),
@@ -2197,9 +2300,9 @@ plot_dat_exp <- results_dat %>%
          model_type = factor(model_type))
 gg_exp <- plot_dat_exp %>% 
   ggplot(aes(x = model, y = exp_estimate)) +
-  geom_hline(yintercept = 1, linetype = 2, col = "gray30") +
-  geom_pointrange(aes(ymin = exp_CIlower, ymax = exp_CIupper, color = model_type)) +
-  geom_point(aes(color = model_type)) +
+  geom_hline(yintercept = 1, linetype = 2, col = "gray30", linewidth  = 0.5) +
+  geom_pointrange(aes(ymin = exp_CIlower, ymax = exp_CIupper, color = model_type), linewidth = 0.6, size=0.4) +
+  geom_point(aes(color = model_type), size=0.4) +
   scale_y_continuous("Estimate, on log2 scale", trans = "log2", limits = ylim_logInt,
                      breaks = c(.9, .94, .98, 1, 1.02, 1.06, 1.1),
                      labels = c("-10%", "-6%", "-2%", "0", "+2%", "+6%", "+10%"),
@@ -2213,6 +2316,72 @@ gg_exp <- plot_dat_exp %>%
         panel.grid.major.x = element_blank(),
         legend.position    = "none")
 gg_exp
+```
+
+
+
+```{r}
+#| fig.width: 8
+#| fig.height: 5
+
+### Fresh vs pasteurized
+
+# 1) effects of Gaussian models
+plot_dat_gaussian_int <- results_dat_int %>% 
+  filter(model_type  == "Gaussian",
+         param_group == "intervention") %>% 
+  mutate(parameter = factor(parameter, levels = c("interventionFresh"),
+                            labels = c("Fresh\nsauerkraut")),
+         model     = factor(model, levels = levels(model),
+                            labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")))
+ylim_gaussianInt <- c(-1, 1) * max(abs(c(plot_dat_gaussian_int$CI_lower_standardized, plot_dat_gaussian_int$CI_upper_standardized)))
+
+gg_gaussian_int <- plot_dat_gaussian_int %>% 
+  ggplot(aes(x = model, y = estimate_standardized)) +
+  geom_hline(yintercept = 0, linetype = 2, col = "gray30", linewidth  = 0.5) +
+  geom_pointrange(aes(ymin = CI_lower_standardized, ymax = CI_upper_standardized), color = "gray30", linewidth = 0.6, size=0.4) +
+  geom_point(color = "gray30", size= 0.4) +
+  scale_y_continuous("Standardized estimate", limits = ylim_gaussianInt) +
+  ggtitle("Fresh vs Pasteurized effects in Gaussian models", "with uncorrected 95% confidence intervals") +
+  theme(axis.text.x        = element_text(hjust = 1, angle = 45),
+        axis.title.x       = element_blank(),
+        # panel.grid.minor.y = element_line(color = "gray96"),
+        panel.grid.major.x = element_blank(),
+        legend.position    = "none")
+gg_gaussian_int
+
+
+# 2) effects of log Gaussian and Gamma models
+ylim_logInt <- c(.89,1.11)
+plot_dat_exp_int <- results_dat_int %>% 
+  filter(model_type  != "Gaussian",
+         param_group == "intervention") %>% 
+  mutate(parameter  = factor(parameter, levels = c("interventionFresh"),
+                             labels = c("Fresh sauerkraut")),
+         model      = factor(model, levels = levels(model),
+                             labels = levels(model) %>% gsub(pattern = " \\(Blood)", replacement = "")),
+         model      = relevel(model, ref = "LDL-C"),
+         model_type = case_when(model == "LDL-C" ~ "main parameter",
+                                TRUE             ~ "secondary parameter"),
+         model_type = factor(model_type))
+
+gg_exp_int <- plot_dat_exp_int %>% 
+  ggplot(aes(x = model, y = exp_estimate)) +
+  geom_hline(yintercept = 1, linetype = 2, col = "gray30", linewidth  = 0.5) +
+  geom_pointrange(aes(ymin = exp_CIlower, ymax = exp_CIupper, color = model_type), linewidth = 0.6, size=0.4) +
+  geom_point(aes(color = model_type), size=0.4) +
+  scale_y_continuous("Estimate, on log2 scale", trans = "log2", limits = ylim_logInt,
+                     breaks = c(.9, .94, .98, 1, 1.02, 1.06, 1.1),
+                     labels = c("-10%", "-6%", "-2%", "0", "+2%", "+6%", "+10%"),
+                     minor_breaks = c(.92, .96, 1.04, 1.08)) +
+  scale_color_manual(values = c("dodgerblue3", "gray30")) +
+  ggtitle("Fresh vs Pasteurized effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  theme(axis.text.x        = element_text(hjust = 1, angle = 45),
+        axis.title.x       = element_blank(),
+        # panel.grid.minor.y = element_line(color = "gray96"),
+        panel.grid.major.x = element_blank(),
+        legend.position    = "none")
+gg_exp_int
 ```
 
 
@@ -2694,14 +2863,32 @@ pTab <- pTab_ldl %>%
   bind_rows(pTab_ratio_nonHDLc_apoB) %>% 
   bind_rows(pTab_ratio_tag_hdlC)
 
+# new muliple testing correction over all markers except LDL-C
+pTab <- pTab %>%
+  group_by(is_primary = model == "LDL-C") %>%
+  mutate(
+    pvalue_corrected2 = if_else(
+      is_primary,
+      NA_real_,
+      p.adjust(pvalue, method = "BH")
+    )
+  ) %>%
+  ungroup() %>%
+  select(-is_primary)
+
+
 # print the joint p-value table
 pTab %>% 
   mutate(pvalue_significant = case_when(model == "LDL-C" ~ (pvalue < 0.05),
                                         TRUE             ~ (pvalue_corrected < 0.05)),
          pvalue_significant = factor(pvalue_significant, levels = c(FALSE, TRUE), labels = c("no", "yes")),
+         pvalue_significant2 = case_when(model == "LDL-C" ~ (pvalue < 0.05),
+                                        TRUE             ~ (pvalue_corrected2 < 0.05)),
+         pvalue_significant2 = factor(pvalue_significant2, levels = c(FALSE, TRUE), labels = c("no", "yes")),
          pvalue             = case_when(model == "LDL-C" ~ round(pvalue, 4),
                                         TRUE             ~ NA_real_),
-         pvalue_corrected   = round(pvalue_corrected, 4)) %>% 
+         pvalue_corrected   = round(pvalue_corrected, 4),
+         pvalue_corrected2   = round(pvalue_corrected2, 4)) %>% 
   kable() %>% 
   kable_styling()
 ```
@@ -2717,6 +2904,8 @@ Right: Intervention effects in log Gaussian and Gamma models, with uncorrected 9
 #| fig-width: 13
 #| fig-height: 5
 
+### Intervention vs baseline
+
 # main model results
 gg1 <- gg_gaussian +
   labs(tag = "(A)") +
@@ -2730,7 +2919,7 @@ gg1 <- gg_gaussian +
         panel.grid.minor   = element_blank(),
         axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
         axis.title.x       = element_blank(),
-        axis.title.y       = element_text(size = 14))
+        axis.title.y       = element_text(size = 14)) 
 gg2 <- gg_exp +
   labs(tag = "(B)") +
   theme_minimal(base_size = 16) +
@@ -2744,11 +2933,54 @@ gg2 <- gg_exp +
         axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
         axis.title.x       = element_blank(),
         axis.title.y       = element_text(size = 14),
-        legend.position    = "none")
+        legend.position    = "none") 
 
 gg1 + gg2 +
   patchwork::plot_layout(nrow = 1, widths = c(.23,.77))
-# ggsave("../figures/Figure3_modelResults.png", width = 13, height = 5)
+# ggsave("../figures/Figure4_modelResults.png", width = 13, height = 5)
+```
+
+
+
+```{r}
+#| column: page
+#| fig-width: 13
+#| fig-height: 5
+
+### Fresh vs pasteurized
+
+# main model results
+gg1_int <- gg_gaussian_int +
+  labs(tag = "(A)") +
+  theme_minimal(base_size = 16) +
+  theme(plot.tag.location  = "margin",
+        plot.tag           = element_text(size = 18),
+        plot.title         = element_blank(),
+        plot.subtitle      = element_blank(),
+        strip.text         = element_text(size = 14),
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor   = element_blank(),
+        axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
+        axis.title.x       = element_blank(),
+        axis.title.y       = element_text(size = 14)) 
+gg2_int <- gg_exp_int +
+  labs(tag = "(B)") +
+  theme_minimal(base_size = 16) +
+  theme(plot.tag.location  = "margin",
+        plot.tag           = element_text(size = 18),
+        plot.title         = element_blank(),
+        plot.subtitle      = element_blank(),
+        strip.text         = element_text(size = 14),
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor   = element_blank(),
+        axis.text.x        = element_text(angle = 90, vjust = 0.5, hjust = 1),
+        axis.title.x       = element_blank(),
+        axis.title.y       = element_text(size = 14),
+        legend.position    = "none") 
+
+gg1_int + gg2_int +
+  patchwork::plot_layout(nrow = 1, widths = c(.23,.77))
+ # ggsave("../figures/Figure3_modelResults.png", width = 10, height = 5)
 ```
 
 ## Covariate effects
@@ -2798,7 +3030,7 @@ results_dat %>%
                      breaks = c(.8, .9, 1, 1.1, 1.2, 1.5, 2, 3, 4, 5),
                      labels = c("-20%", "-10%", "0", "+10%", "+20%", "+50%", "+100%", "+200%", "+300%", "+400%")) +
   facet_wrap(~ parameter) +
-  ggtitle("Covariate effects in log Gaussian and Gamma models") +
+  ggtitle("Covariate effects in log Gaussian models") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.major.x = element_blank(),
