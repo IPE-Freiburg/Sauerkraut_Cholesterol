@@ -999,3 +999,55 @@ gg_negFresh + gg_negFresh_sex + gg_negFresh_age + gg_negFresh_BMI +
   patchwork::plot_layout(ncol = 4, byrow = TRUE)
 # ggsave("../figures/opinionQuestionnaire.png", width = 14, height = 20)
 ```
+
+
+# Export numbers easy diet
+```{r}
+dat2 <- dat
+dat2 <- dat2 %>% 
+  mutate(easyDiet_past = case_when(easyDiet_past >= 8 ~ "very easy",
+                                   easyDiet_past >= 4 ~ "so so",
+                                   easyDiet_past >= 1 ~ "very hard"),
+         easyDiet_past = factor(easyDiet_past, levels = c("very hard", "so so", "very easy")),
+         easyDiet_fresh = case_when(easyDiet_fresh >= 8 ~ "very easy",
+                                    easyDiet_fresh >= 4 ~ "so so",
+                                    easyDiet_fresh >= 1 ~ "very hard"),
+         easyDiet_fresh = factor(easyDiet_fresh, levels = c("very hard", "so so", "very easy")),
+         gender        = factor(gender, levels = c("M", "W"), labels = c("male", "female"))) 
+```
+
+```{r}
+library(gtsummary)
+create_tbl <- function(row_var, missing="ifany"){
+  
+  tb_sex <- as.data.frame(tbl_cross(dat2, row = all_of(row_var), col = gender, percent = "column", missing = missing))
+  tb_age <- as.data.frame(tbl_cross(dat2, row = all_of(row_var), col = age_cat, percent = "column", missing = missing))
+  tb_bmi <- as.data.frame(tbl_cross(dat2, row = all_of(row_var), col = bmi_cat, percent = "column", missing = missing, margin_text="overall"))
+  
+  tb <- cbind(tb_sex[, -ncol(tb_sex)], tb_age[, -c(1, ncol(tb_sex))], tb_bmi[, -1])
+  tb <- tb[-1,]
+  colnames(tb)[1] <- row_var
+  
+  return(tb)
+}
+tb_past_noNA <- create_tbl("easyDiet_past", missing="no")
+tb_fresh_noNA <- create_tbl("easyDiet_fresh", missing="no")
+
+tb_past <- create_tbl("easyDiet_past")
+tb_fresh <- create_tbl("easyDiet_fresh")
+```
+
+```{r}
+# openxlsx::write.xlsx(
+#   list(
+#     "Fresh without NA" = tb_fresh_noNA,
+#     "Fresh with NA" = tb_fresh,
+#     "Past without NA" = tb_past_noNA,
+#     "Past with NA" = tb_past
+#   ),
+#   file = "../figures/compliance.xlsx",
+#   rowNames = FALSE
+# )
+```
+
+
