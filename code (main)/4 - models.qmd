@@ -8,6 +8,13 @@ format:
 editor_options: 
   chunk_output_type: console
 ---
+```{r}
+#| eval: false
+#| include: false
+
+# if needed after code modification
+devtools::install("Q:/IPE-P-Sauerkrautstudie/Analysis/Sauerkraut Cholesterin-Studie/GitHub repository/Sauerkraut_Cholesterol/code (helpers)/sauerkrautCholBuddy")
+```
 
 ```{r packages}
 #| warning: false
@@ -87,6 +94,8 @@ dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_gr
                                          path_krautLookupXlsx          = path_krautLookupXlsx,
                                          exclude_medicatedParticipants = FALSE,
                                          exclude_sickParticipants      = "no exclusion")
+
+
 
 # cholesterol data
 dat_chol <- readxl::read_excel(path_cholesterolXlsx, na = "QNS") %>% 
@@ -190,6 +199,8 @@ apo_markers         <- c("Apo A1" = "apo_a",
 cholesterol_markers <- c("TC"    = "total_chol",
                          "HDL-C" = "hdl_c",
                          "LDL-C" = "ldl_c")
+adiposity_markers <- c("Waist circumference" = "waistCirc",
+                       "Body weight" = "weight")
 other_markers       <- c("TAG"         = "trigl",
                          "Leptin"      = "leptin",
                          "Adiponectin" = "adiponectin")
@@ -202,14 +213,16 @@ calculated_markers  <- c("LDL-C (calc.)"           = "ldl_c_calc",
                          "Ratio non-HDL-C / apo B" = "ratio_nonHDLc_apoB",
                          "Ratio TAG / HDL-C"       = "ratio_tag_hdlC")
 
-col_vector  <- c("apo markers"   = "#E4F5E0",
-                 "cholesterol"   = "#FDEED9",
-                 "other markers" = "#DBEAFB",
-                 "calc. markers" = "#EBE1F4")
-col_vector2 <- c("apo markers"   = "#C8EBC1",
-                 "cholesterol"   = "#FADEB3",
-                 "other markers" = "#B7D4F6",
-                 "calc. markers" = "#D6C3E9")
+col_vector  <- c("APO markers"       = "#E4F5E0",
+                 "cholesterol"       = "#FDEED9",
+                 "adiposity"         = "#F4D6D6",
+                 "other markers"     = "#DBEAFB",
+                 "calc. markers"     = "#EBE1F4")
+col_vector2 <- c("APO markers"       = "#C8EBC1",
+                 "cholesterol"       = "#FADEB3",
+                 "adiposity"         = "#F2C6C6",
+                 "other markers"     = "#B7D4F6",
+                 "calc. markers"     = "#D6C3E9")
 ```
 
 
@@ -251,15 +264,24 @@ plot_variable <- function(dat, variable, cut_extremeValues = TRUE) {
 
 ```{r}
 # estimate a regression model with mgcv
-estimate_model <- function(dat, y, family = gaussian(), transformation = identity, interaction_string = "",
-                           add_groupVar = FALSE, estimation_method = "REML") {
+estimate_model <- function(dat, y, family = gaussian(), transformation = identity, interaction_string = "", add_groupVar = FALSE, estimation_method = "REML") {
   
   dat[[y]] <- dat[[y]] %>% transformation()
   
-  covar_string <- paste0("~ intervention +",
-                         ifelse(interaction_string == "", "", paste(interaction_string, "+")),
-                         ifelse(add_groupVar, "group + ", ""),
-                         "phase +gender + age_centered50 + bmi_centered25 + s(participant_id, bs = 're')")
+  if(y %in% c("weight", "waistCirc")){
+    covar_string <- paste0("~ intervention +",
+                           ifelse(interaction_string == "", "", paste(interaction_string, "+")),
+                           ifelse(add_groupVar, "group + ", ""),
+                           " phase + gender + age_centered50 + s(participant_id, bs = 're')")
+
+  } else {
+    covar_string <- paste0("~ intervention +",
+                           ifelse(interaction_string == "", "", paste(interaction_string, "+")),
+                           ifelse(add_groupVar, "group + ", ""),
+                           " phase + gender + age_centered50 + bmi_centered25 + s(participant_id, bs = 're')")
+  }
+  
+  # cat(y, "model:", y, covar_string, "\n")
   
   paste(y, covar_string) %>% formula() %>% 
     gam(method = estimation_method, data = dat, family = family)
@@ -374,6 +396,10 @@ compare_models <- function(y) {
                                                 paste0(round(100 * summary(m_gamma_ageInt_ML)$dev.expl,       1), "% (p = ", p_gm_ageInt, ")"),
                                                 paste0(round(100 * summary(m_gamma_bmiInt_ML)$dev.expl,       1), "% (p = ", p_gm_bmiInt, ")")))
   colnames(tab_dev)[2:4] <- c("Gaussian", "Gaussian (log trafo)", "Gamma")
+  
+    if(y %in% c("weight", "waistCirc")){
+      tab_dev <- subset(tab_dev, !Model %in% "Intervention effect by BMI group")
+    }
   
   # 2) residual plots
   gg_residuals <- plot_residuals(m_gaussian, "Gaussian\n(without interaction)") +
@@ -507,6 +533,7 @@ mgcViz::gridPrint(outputList_ldl$qq_gaussian, outputList_ldl$qq_gaussianLog, out
 #| fig.height: 4
 
 m_ldl <- outputList_ldl$model_gaussianLog
+cat("formula:", deparse(m_ldl$formula))
 
 APCtools:::extract_summary_linearEffects(m_ldl) %>% 
   mutate(coef_exp = exp(coef),
@@ -605,6 +632,7 @@ mgcViz::gridPrint(outputList_apoA$qq_gaussian, outputList_apoA$qq_gaussianLog, o
 #| fig.height: 4
 
 m_apoA <- outputList_apoA$model_gaussianLog
+cat("formula:", deparse(m_apoA$formula))
 
 APCtools:::extract_summary_linearEffects(m_apoA) %>% 
   mutate(coef_exp = exp(coef),
@@ -706,6 +734,7 @@ mgcViz::gridPrint(outputList_apoB$qq_gaussian, outputList_apoB$qq_gaussianLog, o
 #| fig.height: 4
 
 m_apoB <- outputList_apoB$model_gaussianLog
+cat("formula:", deparse(m_apoB$formula))
 
 APCtools:::extract_summary_linearEffects(m_apoB) %>% 
   mutate(coef_exp = exp(coef),
@@ -805,6 +834,7 @@ mgcViz::gridPrint(outputList_chol$qq_gaussian, outputList_chol$qq_gaussianLog, o
 #| fig.height: 4
 
 m_chol <- outputList_chol$model_gaussianLog
+cat("formula:", deparse(m_chol$formula))
 
 APCtools:::extract_summary_linearEffects(m_chol) %>% 
   mutate(coef_exp = exp(coef),
@@ -902,6 +932,7 @@ mgcViz::gridPrint(outputList_hdl$qq_gaussian, outputList_hdl$qq_gaussianLog, out
 #| fig.height: 4
 
 m_hdl <- outputList_hdl$model_gaussianLog
+cat("formula:", deparse(m_hdl$formula))
 
 APCtools:::extract_summary_linearEffects(m_hdl) %>% 
   mutate(coef_exp = exp(coef),
@@ -962,6 +993,219 @@ Testwise adding the experimental group ('fresh first' vs. 'pasteurized first' ) 
 leads to p-value `r round(outputList_hdl$pvalue_groupVar_gaussianLog, 4)`.
 
 
+# Waist circumference
+
+## Description
+
+```{r}
+#| fig.width: 8
+#| fig.height: 5
+#| warning: false
+
+plot_variable(dat, "waistCirc", cut_extremeValues = FALSE)
+```
+
+## Model comparison
+
+Share of deviance explained (including p-values for testing the respective interaction model against the model without interaction):
+
+```{r}
+#| fig.width: 8
+#| fig.height: 4
+
+outputList_wc <- compare_models("waistCirc")
+outputList_wc$model_gaussian_bmiInt <- NULL
+outputList_wc$model_gaussian_bmiInt_changedRef <- NULL
+outputList_wc$model_gaussianLog_bmiInt <- NULL
+outputList_wc$model_gaussianLog_bmiInt_changedRef <- NULL
+outputList_wc$model_gamma_bmiInt <- NULL
+outputList_wc$model_gamma_bmiInt_changedRef <- NULL
+
+
+outputList_wc$tab_explainedDeviances %>% kable() %>% kable_styling()
+outputList_wc$gg_residuals
+mgcViz::gridPrint(outputList_wc$qq_gaussian, outputList_wc$qq_gaussianLog, outputList_wc$qq_gamma, nrow = 1)
+```
+
+## Final model (log Gaussian)
+
+##### Estimated effects with uncorrected p-values
+
+```{r}
+#| fig.width: 8
+#| fig.height: 4
+
+m_wc <- outputList_wc$model_gaussianLog
+cat("formula:", deparse(m_wc$formula))
+
+APCtools:::extract_summary_linearEffects(m_wc) %>% 
+  mutate(coef_exp = exp(coef),
+         se_exp   = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue       = case_when(param == "(Intercept)" ~ "-",
+                                  TRUE                   ~ pvalue %>% round(4) %>% as.character()),
+         across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
+  select(!contains("pvalue"), pvalue) %>% 
+  kable() %>% 
+  kable_styling()
+APCtools::plot_linearEffects(m_wc)
+
+# save the interaction models for later use for visualization
+m_wc_sexInt            <- outputList_wc$model_gaussianLog_sexInt
+m_wc_sexInt_changedRef <- outputList_wc$model_gaussianLog_sexInt_changedRef
+m_wc_ageInt            <- outputList_wc$model_gaussianLog_ageInt
+m_wc_ageInt_changedRef <- outputList_wc$model_gaussianLog_ageInt_changedRef
+# m_wc_bmiInt            <- outputList_wc$model_gaussianLog_bmiInt
+# m_wc_bmiInt_changedRef <- outputList_wc$model_gaussianLog_bmiInt_changedRef
+```
+
+##### Effect fresh vs. pasteurized intervention with uncorrected p-value
+
+When using 'pasteurized intervention' as the reference category in the final model,
+the following 'fresh intervention' effect is estimated:
+
+```{r}
+m_wc_int <- outputList_wc$model_gaussianLog_pastIntRef
+
+APCtools:::extract_summary_linearEffects(m_wc_int) %>% 
+  filter(param == "interventionFresh") %>% 
+  mutate(coef_exp     = exp(coef),
+         se_exp       = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue       = round(pvalue, 4),
+         across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
+  select(!contains("pvalue"), pvalue, -contains("se"), -coef, -CI_lower, -CI_upper) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+```{r}
+# create a joint table of the intervention effect p-values
+# (without correction for multiple testing since LDL-C is our main parameter)
+pTab_wc <- data.frame(model      = "Waist circumference",
+                       comparison = c("fresh vs. baseline", "pasteurized vs. baseline", "fresh vs. pasteurized"),
+                       pvalue     = unname(c(summary(m_wc)$p.pv["interventionFresh"],
+                                             summary(m_wc)$p.pv["interventionPasteurized"],
+                                             summary(m_wc_int)$p.pv["interventionFresh"]))) %>% 
+  mutate(pvalue_corrected = p.adjust(pvalue, method = "BH"))
+```
+
+
+##### p-value group variable
+
+Testwise adding the experimental group ('fresh first' vs. 'pasteurized first' ) variable to the final model
+leads to p-value `r round(outputList_wc$pvalue_groupVar_gaussianLog, 4)`.
+
+
+# Weight
+
+## Description
+
+```{r}
+#| fig.width: 8
+#| fig.height: 5
+#| warning: false
+
+plot_variable(dat, "weight", cut_extremeValues = FALSE)
+```
+
+## Model comparison
+
+Share of deviance explained (including p-values for testing the respective interaction model against the model without interaction):
+
+```{r}
+#| fig.width: 8
+#| fig.height: 4
+
+outputList_weight <- compare_models("weight")
+outputList_weight$model_gaussian_bmiInt <- NULL
+outputList_weight$model_gaussian_bmiInt_changedRef <- NULL
+outputList_weight$model_gaussianLog_bmiInt <- NULL
+outputList_weight$model_gaussianLog_bmiInt_changedRef <- NULL
+outputList_weight$model_gamma_bmiInt <- NULL
+outputList_weight$model_gamma_bmiInt_changedRef <- NULL
+
+outputList_weight$tab_explainedDeviances %>% kable() %>% kable_styling()
+outputList_weight$gg_residuals
+mgcViz::gridPrint(outputList_weight$qq_gaussian, outputList_weight$qq_gaussianLog, outputList_weight$qq_gamma, nrow = 1)
+```
+
+## Final model (log Gaussian)
+
+##### Estimated effects with uncorrected p-values
+
+```{r}
+#| fig.width: 8
+#| fig.height: 4
+
+m_weight <- outputList_weight$model_gaussianLog
+cat("formula:", deparse(m_weight$formula))
+
+APCtools:::extract_summary_linearEffects(m_weight) %>% 
+  mutate(coef_exp = exp(coef),
+         se_exp   = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue       = case_when(param == "(Intercept)" ~ "-",
+                                  TRUE                   ~ pvalue %>% round(4) %>% as.character()),
+         across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
+  select(!contains("pvalue"), pvalue) %>% 
+  kable() %>% 
+  kable_styling()
+APCtools::plot_linearEffects(m_weight)
+
+# save the interaction models for later use for visualization
+m_weight_sexInt            <- outputList_weight$model_gaussianLog_sexInt
+m_weight_sexInt_changedRef <- outputList_weight$model_gaussianLog_sexInt_changedRef
+m_weight_ageInt            <- outputList_weight$model_gaussianLog_ageInt
+m_weight_ageInt_changedRef <- outputList_weight$model_gaussianLog_ageInt_changedRef
+# m_weight_bmiInt            <- outputList_weight$model_gaussianLog_bmiInt
+# m_weight_bmiInt_changedRef <- outputList_weight$model_gaussianLog_bmiInt_changedRef
+```
+
+##### Effect fresh vs. pasteurized intervention with uncorrected p-value
+
+When using 'pasteurized intervention' as the reference category in the final model,
+the following 'fresh intervention' effect is estimated:
+
+```{r}
+m_weight_int <- outputList_weight$model_gaussianLog_pastIntRef
+
+APCtools:::extract_summary_linearEffects(m_weight_int) %>% 
+  filter(param == "interventionFresh") %>% 
+  mutate(coef_exp     = exp(coef),
+         se_exp       = exp(se),
+         CI_lower_exp = exp(CI_lower),
+         CI_upper_exp = exp(CI_upper),
+         pvalue       = round(pvalue, 4),
+         across(!contains("param") & !contains("pvalue"), function(x) { round(x, 3) })) %>% 
+  select(!contains("pvalue"), pvalue, -contains("se"), -coef, -CI_lower, -CI_upper) %>% 
+  kable() %>% 
+  kable_styling()
+```
+
+```{r}
+# create a joint table of the intervention effect p-values
+# (without correction for multiple testing since LDL-C is our main parameter)
+pTab_weight <- data.frame(model      = "Body weight",
+                       comparison = c("fresh vs. baseline", "pasteurized vs. baseline", "fresh vs. pasteurized"),
+                       pvalue     = unname(c(summary(m_weight)$p.pv["interventionFresh"],
+                                             summary(m_weight)$p.pv["interventionPasteurized"],
+                                             summary(m_weight_int)$p.pv["interventionFresh"]))) %>% 
+  mutate(pvalue_corrected = p.adjust(pvalue, method = "BH"))
+```
+
+
+##### p-value group variable
+
+Testwise adding the experimental group ('fresh first' vs. 'pasteurized first' ) variable to the final model
+leads to p-value `r round(outputList_weight$pvalue_groupVar_gaussianLog, 4)`.
+
+
+
+
 # TAG
 
 ## Description
@@ -998,6 +1242,7 @@ mgcViz::gridPrint(outputList_trigl$qq_gaussian, outputList_trigl$qq_gaussianLog,
 #| fig.height: 4
 
 m_trigl <- outputList_trigl$model_gaussianLog
+cat("formula:", deparse(m_trigl$formula))
 
 APCtools:::extract_summary_linearEffects(m_trigl) %>% 
   mutate(coef_exp = exp(coef),
@@ -1095,6 +1340,7 @@ mgcViz::gridPrint(outputList_leptin$qq_gaussian, outputList_leptin$qq_gaussianLo
 #| fig.height: 4
 
 m_leptin <- outputList_leptin$model_gaussianLog
+cat("formula:", deparse(m_leptin$formula))
 
 APCtools:::extract_summary_linearEffects(m_leptin) %>% 
   mutate(coef_exp = exp(coef),
@@ -1191,6 +1437,7 @@ mgcViz::gridPrint(outputList_adino$qq_gaussian, outputList_adino$qq_gaussianLog,
 #| fig.height: 4
 
 m_adino <- outputList_adino$model_gaussianLog
+cat("formula:", deparse(m_adino$formula))
 
 APCtools:::extract_summary_linearEffects(m_adino) %>% 
   mutate(coef_exp = exp(coef),
@@ -1287,6 +1534,7 @@ mgcViz::gridPrint(outputList_LDLcCalc$qq_gaussian, outputList_LDLcCalc$qq_gaussi
 #| fig.height: 4
 
 m_LDLcCalc <- outputList_LDLcCalc$model_gaussianLog
+cat("formula:", deparse(m_LDLcCalc$formula))
 
 APCtools:::extract_summary_linearEffects(m_LDLcCalc) %>% 
   mutate(coef_exp = exp(coef),
@@ -1383,6 +1631,7 @@ mgcViz::gridPrint(outputList_nonHDL_c$qq_gaussian, outputList_nonHDL_c$qq_gaussi
 #| fig.height: 4
 
 m_nonHDL_c <- outputList_nonHDL_c$model_gaussianLog
+cat("formula:", deparse(m_nonHDL_c$formula))
 
 APCtools:::extract_summary_linearEffects(m_nonHDL_c) %>% 
   mutate(coef_exp = exp(coef),
@@ -1482,6 +1731,7 @@ mgcViz::gridPrint(outputList_remnant_c$qq_gaussian, outputList_remnant_c$qq_gaus
 #| fig.height: 4
 
 m_remnant_c <- outputList_remnant_c$model_gaussian
+cat("formula:", deparse(m_remnant_c$formula))
 
 APCtools:::extract_summary_linearEffects(m_remnant_c) %>% 
   mutate(pvalue       = case_when(param == "(Intercept)" ~ "-",
@@ -1570,6 +1820,7 @@ mgcViz::gridPrint(outputList_ratio_totalC_hdlC$qq_gaussian, outputList_ratio_tot
 #| fig.height: 4
 
 m_ratio_totalC_hdlC <- outputList_ratio_totalC_hdlC$model_gaussianLog
+cat("formula:", deparse(m_ratio_totalC_hdlC$formula))
 
 APCtools:::extract_summary_linearEffects(m_ratio_totalC_hdlC) %>% 
   mutate(coef_exp = exp(coef),
@@ -1666,6 +1917,7 @@ mgcViz::gridPrint(outputList_ratio_ldlC_hdlC$qq_gaussian, outputList_ratio_ldlC_
 #| fig.height: 4
 
 m_ratio_ldlC_hdlC <- outputList_ratio_ldlC_hdlC$model_gaussianLog
+cat("formula:", deparse(m_ratio_ldlC_hdlC$formula))
 
 APCtools:::extract_summary_linearEffects(m_ratio_ldlC_hdlC) %>% 
   mutate(coef_exp = exp(coef),
@@ -1762,6 +2014,7 @@ mgcViz::gridPrint(outputList_ratio_ldlC_apoB$qq_gaussian, outputList_ratio_ldlC_
 #| fig.height: 4
 
 m_ratio_ldlC_apoB <- outputList_ratio_ldlC_apoB$model_gaussian
+cat("formula:", deparse(m_ratio_ldlC_apoB$formula))
 
 APCtools:::extract_summary_linearEffects(m_ratio_ldlC_apoB) %>% 
   mutate(pvalue       = case_when(param == "(Intercept)" ~ "-",
@@ -1850,6 +2103,7 @@ mgcViz::gridPrint(outputList_ratio_nonHDLc_apoB$qq_gaussian, outputList_ratio_no
 #| fig.height: 4
 
 m_ratio_nonHDLc_apoB <- outputList_ratio_nonHDLc_apoB$model_gaussianLog
+cat("formula:", deparse(m_ratio_nonHDLc_apoB$formula))
 
 APCtools:::extract_summary_linearEffects(m_ratio_nonHDLc_apoB) %>% 
   mutate(coef_exp = exp(coef),
@@ -1947,6 +2201,7 @@ mgcViz::gridPrint(outputList_ratio_tag_hdlC$qq_gaussian, outputList_ratio_tag_hd
 #| fig.height: 4
 
 m_ratio_tag_hdlC <- outputList_ratio_tag_hdlC$model_gaussianLog
+cat("formula:", deparse(m_ratio_tag_hdlC$formula))
 
 APCtools:::extract_summary_linearEffects(m_ratio_tag_hdlC) %>% 
   mutate(coef_exp = exp(coef),
@@ -2012,7 +2267,7 @@ leads to p-value `r round(outputList_ratio_tag_hdlC$pvalue_groupVar_gamma, 4)`.
 
 ```{r}
 # create a joint vector of all variables
-model_names <- c(apo_markers, cholesterol_markers, other_markers, calculated_markers)
+model_names <- c(apo_markers, cholesterol_markers, adiposity_markers, other_markers, calculated_markers)
 # create a model list
 
 ### Intervention vs baseline
@@ -2021,6 +2276,8 @@ model_list <- list("Apo A1"                  = m_apoA,
                    "TC"                      = m_chol,
                    "HDL-C"                   = m_hdl,
                    "LDL-C"                   = m_ldl,
+                   "Waist circumference"     = m_wc,
+                   "Body weight"             = m_weight,
                    "TAG"                     = m_trigl,
                    "Leptin"                  = m_leptin,
                    "Adiponectin"             = m_adino,
@@ -2039,6 +2296,8 @@ model_list_int <- list("Apo A1"                  = m_apoA_int,
                        "TC"                      = m_chol_int,
                        "HDL-C"                   = m_hdl_int,
                        "LDL-C"                   = m_ldl_int,
+                       "Waist circumference"     = m_wc_int,
+                       "Body weight"             = m_weight_int,
                        "TAG"                     = m_trigl_int,
                        "Leptin"                  = m_leptin_int,
                        "Adiponectin"             = m_adino_int,
@@ -2056,6 +2315,8 @@ model_sexInt_list <- list("Apo A1"                  = list(m_apoA_sexInt, m_apoA
                           "TC"                      = list(m_chol_sexInt, m_chol_sexInt_changedRef),
                           "HDL-C"                   = list(m_hdl_sexInt, m_hdl_sexInt_changedRef),
                           "LDL-C"                   = list(m_ldl_sexInt, m_ldl_sexInt_changedRef),
+                          "Waist circumference"     = list(m_wc_sexInt, m_wc_sexInt_changedRef),
+                          "Body weight"             = list(m_weight_sexInt, m_weight_sexInt_changedRef),
                           "TAG"                     = list(m_trigl_sexInt, m_trigl_sexInt_changedRef),
                           "Leptin"                  = list(m_leptin_sexInt, m_leptin_sexInt_changedRef),
                           "Adiponectin"             = list(m_adino_sexInt, m_adino_sexInt_changedRef),
@@ -2067,11 +2328,14 @@ model_sexInt_list <- list("Apo A1"                  = list(m_apoA_sexInt, m_apoA
                           "Ratio LDL-C / apo B"     = list(m_ratio_ldlC_apoB_sexInt, m_ratio_ldlC_apoB_sexInt_changedRef),
                           "Ratio non-HDL-C / apo B" = list(m_ratio_nonHDLc_apoB_sexInt, m_ratio_nonHDLc_apoB_sexInt_changedRef),
                           "Ratio TAG / HDL-C"       = list(m_ratio_tag_hdlC_sexInt, m_ratio_tag_hdlC_sexInt_changedRef))
+
 model_ageInt_list <- list("Apo A1"                  = list(m_apoA_ageInt, m_apoA_ageInt_changedRef),
                           "Apo B"                   = list(m_apoB_ageInt, m_apoB_ageInt_changedRef),
                           "TC"                      = list(m_chol_ageInt, m_chol_ageInt_changedRef),
                           "HDL-C"                   = list(m_hdl_ageInt, m_hdl_ageInt_changedRef),
                           "LDL-C"                   = list(m_ldl_ageInt, m_ldl_ageInt_changedRef),
+                          "Waist circumference"     = list(m_wc_ageInt, m_wc_ageInt_changedRef),
+                          "Body weight"             = list(m_weight_ageInt, m_weight_ageInt_changedRef),
                           "TAG"                     = list(m_trigl_ageInt, m_trigl_ageInt_changedRef),
                           "Leptin"                  = list(m_leptin_ageInt, m_leptin_ageInt_changedRef),
                           "Adiponectin"             = list(m_adino_ageInt, m_adino_ageInt_changedRef),
@@ -2083,6 +2347,8 @@ model_ageInt_list <- list("Apo A1"                  = list(m_apoA_ageInt, m_apoA
                           "Ratio LDL-C / apo B"     = list(m_ratio_ldlC_apoB_ageInt, m_ratio_ldlC_apoB_ageInt_changedRef),
                           "Ratio non-HDL-C / apo B" = list(m_ratio_nonHDLc_apoB_ageInt, m_ratio_nonHDLc_apoB_ageInt_changedRef),
                           "Ratio TAG / HDL-C"       = list(m_ratio_tag_hdlC_ageInt, m_ratio_tag_hdlC_ageInt_changedRef))
+
+
 model_bmiInt_list <- list("Apo A1"                  = list(m_apoA_bmiInt, m_apoA_bmiInt_changedRef),
                           "Apo B"                   = list(m_apoB_bmiInt, m_apoB_bmiInt_changedRef),
                           "TC"                      = list(m_chol_bmiInt, m_chol_bmiInt_changedRef),
@@ -2099,12 +2365,15 @@ model_bmiInt_list <- list("Apo A1"                  = list(m_apoA_bmiInt, m_apoA
                           "Ratio LDL-C / apo B"     = list(m_ratio_ldlC_apoB_bmiInt, m_ratio_ldlC_apoB_bmiInt_changedRef),
                           "Ratio non-HDL-C / apo B" = list(m_ratio_nonHDLc_apoB_bmiInt, m_ratio_nonHDLc_apoB_bmiInt_changedRef),
                           "Ratio TAG / HDL-C"       = list(m_ratio_tag_hdlC_bmiInt, m_ratio_tag_hdlC_bmiInt_changedRef))
+
 # create a lookup list for the final model type
 modelType_list <- list("Apo A1"                  = "log Gaussian",
                        "Apo B"                   = "log Gaussian",
                        "TC"                      = "log Gaussian",
                        "HDL-C"                   = "log Gaussian",
                        "LDL-C"                   = "log Gaussian",
+                       "Waist circumference"     = "log Gaussian",
+                       "Body weight"             = "log Gaussian",
                        "TAG"                     = "log Gaussian",
                        "Leptin"                  = "log Gaussian",
                        "Adiponectin"             = "log Gaussian",
@@ -2185,6 +2454,7 @@ results_dat <- modelResults_list %>% bind_rows() %>%
   mutate(model       = factor(model, levels = names(model_names)),
          model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
                                  model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(adiposity_markers)   ~ "adiposity",
                                  model %in% names(other_markers)       ~ "other markers",
                                  TRUE                                  ~ "calc. markers"),
          model_group = factor(model_group, levels = names(col_vector)))
@@ -2247,6 +2517,7 @@ results_dat_int <- modelResults_list %>% bind_rows() %>%
   mutate(model       = factor(model, levels = names(model_names)),
          model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
                                  model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(adiposity_markers)   ~ "adiposity",
                                  model %in% names(other_markers)       ~ "other markers",
                                  TRUE                                  ~ "calc. markers"),
          model_group = factor(model_group, levels = names(col_vector)))
@@ -2309,7 +2580,7 @@ gg_exp <- plot_dat_exp %>%
                      minor_breaks = c(.92, .96, 1.04, 1.08)) +
   scale_color_manual(values = c("dodgerblue3", "gray30")) +
   facet_wrap(~ parameter) +
-  ggtitle("Intervention effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  ggtitle("Intervention effects in log Gaussian models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         # panel.grid.minor.y = element_line(color = "gray96"),
@@ -2375,7 +2646,7 @@ gg_exp_int <- plot_dat_exp_int %>%
                      labels = c("-10%", "-6%", "-2%", "0", "+2%", "+6%", "+10%"),
                      minor_breaks = c(.92, .96, 1.04, 1.08)) +
   scale_color_manual(values = c("dodgerblue3", "gray30")) +
-  ggtitle("Fresh vs Pasteurized effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  ggtitle("Fresh vs Pasteurized effects in log Gaussian models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         # panel.grid.minor.y = element_line(color = "gray96"),
@@ -2429,7 +2700,7 @@ results_dat %>%
   scale_y_continuous("estimate, on log2 scale", trans = "log2", limits = ylim_log) +
   # scale_color_manual(values = col_vector) +
   facet_wrap(~ parameter) +
-  ggtitle("Covariate effects in log Normal and Gamma models") +
+  ggtitle("Covariate effects in log Gaussian models") +
   theme(axis.text.x     = element_text(hjust = 1, angle = 45),
         axis.title.x    = element_blank(),
         legend.position = "none")
@@ -2493,6 +2764,7 @@ results_dat_sexInt <- modelResults_sexInt_list %>% bind_rows() %>%
   mutate(model       = factor(model, levels = names(model_names)),
          model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
                                  model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(adiposity_markers)   ~ "adiposity",
                                  model %in% names(other_markers)       ~ "other markers",
                                  TRUE                                  ~ "calc. markers"),
          model_group  = factor(model_group, levels = names(col_vector)),
@@ -2560,7 +2832,7 @@ gg_exp_sexInt <- plot_dat %>%
   scale_fill_manual(values = col_vector2, guide = "none") +
   scale_shape_manual("sex", values = c(25,24)) +
   facet_wrap(~ parameter) +
-  ggtitle("sex-specific Intervention effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  ggtitle("sex-specific Intervention effects in log Gaussian models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.minor.y = element_line(color = "gray96"),
@@ -2627,6 +2899,7 @@ results_dat_ageInt <- modelResults_ageInt_list %>% bind_rows() %>%
   mutate(model       = factor(model, levels = names(model_names)),
          model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
                                  model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(adiposity_markers)   ~ "adiposity",
                                  model %in% names(other_markers)       ~ "other markers",
                                  TRUE                                  ~ "calc. markers"),
          model_group  = factor(model_group, levels = names(col_vector)),
@@ -2695,7 +2968,7 @@ gg_exp_ageInt <- plot_dat %>%
   scale_fill_manual(values = col_vector2, guide = "none") +
   scale_shape_manual("age group", values = c(25,24)) +
   facet_wrap(~ parameter) +
-  ggtitle("age-specific Intervention effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  ggtitle("age-specific Intervention effects in log Gaussian models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.minor.y = element_line(color = "gray96"),
@@ -2709,9 +2982,10 @@ gg_exp_ageInt
 
 ```{r}
 # create a results table with all effects
-modelResults_bmiInt_list <- lapply(names(model_names), function(x) {
+model_names_noadipo <- model_names[!model_names %in% c("waistCirc", "weight")]
+modelResults_bmiInt_list <- lapply(names(model_names_noadipo), function(x) {
   
-  variable         <- model_names[x] %>% unname()
+  variable         <- model_names_noadipo[x] %>% unname()
   model            <- model_bmiInt_list[[x]][[1]]
   model_changedRef <- model_bmiInt_list[[x]][[2]]
   model_type       <- modelType_list[[x]]
@@ -2759,9 +3033,10 @@ modelResults_bmiInt_list <- lapply(names(model_names), function(x) {
   return(results_dat)
 })
 results_dat_bmiInt <- modelResults_bmiInt_list %>% bind_rows() %>%
-  mutate(model       = factor(model, levels = names(model_names)),
+  mutate(model       = factor(model, levels = names(model_names_noadipo)),
          model_group = case_when(model %in% names(apo_markers)         ~ "APO markers",
                                  model %in% names(cholesterol_markers) ~ "cholesterol",
+                                 model %in% names(adiposity_markers)   ~ "adiposity",
                                  model %in% names(other_markers)       ~ "other markers",
                                  TRUE                                  ~ "calc. markers"),
          model_group  = factor(model_group, levels = names(col_vector)),
@@ -2830,7 +3105,7 @@ gg_exp_bmiInt <- plot_dat %>%
   scale_fill_manual(values = col_vector2, guide = "none") +
   scale_shape_manual("BMI group", values = c(25,24)) +
   facet_wrap(~ parameter) +
-  ggtitle("BMI-specific Intervention effects in log Gaussian and Gamma models", "with uncorrected 95% confidence intervals") +
+  ggtitle("BMI-specific Intervention effects in log Gaussian models", "with uncorrected 95% confidence intervals") +
   theme(axis.text.x        = element_text(hjust = 1, angle = 45),
         axis.title.x       = element_blank(),
         panel.grid.minor.y = element_line(color = "gray96"),
@@ -2851,6 +3126,8 @@ pTab <- pTab_ldl %>%
   bind_rows(pTab_apoB) %>% 
   bind_rows(pTab_chol) %>% 
   bind_rows(pTab_hdl) %>% 
+  bind_rows(pTab_wc) %>% 
+  bind_rows(pTab_weight) %>% 
   bind_rows(pTab_trigl) %>% 
   bind_rows(pTab_leptin) %>% 
   bind_rows(pTab_adino) %>% 
@@ -2980,7 +3257,7 @@ gg2_int <- gg_exp_int +
 
 gg1_int + gg2_int +
   patchwork::plot_layout(nrow = 1, widths = c(.23,.77))
- # ggsave("../figures/Figure3_modelResults.png", width = 10, height = 5)
+# ggsave("../figures/Figure3_modelResults.png", width = 10, height = 5)
 ```
 
 ## Covariate effects

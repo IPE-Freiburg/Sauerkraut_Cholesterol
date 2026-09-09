@@ -261,8 +261,11 @@ readAndPrepare_experimentData <- function(path_groupInfoRdata,
   #       Blood pressure was measured thrice at each timepoint. We discard the
   #       first one (due to potential biases, e.g. due to excitement) and take
   #       the average of the remaining two measurements.
+  # Note: VS added weights and waist circumference (09/2026)
+  
+  dat_bodyMeasures  <- readxl::read_excel(path_bodyMeasuresXlsx, sheet = 1, na = "N/A") %>% suppressMessages()
   dat_bodyMeasures <- dat_bodyMeasures %>% 
-    select("ID-Nummer", contains("Blutdruck")) %>% 
+    select("ID-Nummer", contains("Blutdruck"), contains("Gewicht"), contains("Taillenumfang")) %>% 
     select(-contains("_1")) %>% 
     dplyr::rename(Participant_ID = "ID-Nummer") %>% 
     filter(!is.na(Participant_ID),
@@ -270,7 +273,11 @@ readAndPrepare_experimentData <- function(path_groupInfoRdata,
     mutate(across(starts_with("Blutdruck"), function(x) { ifelse(grepl("/", x), x, NA) } ))
   colnames(dat_bodyMeasures) <- colnames(dat_bodyMeasures) %>%
     gsub(pattern = "Blutdruck ", replacement = "bloodPressure_") %>% 
-    gsub(pattern = "Sart",       replacement = "T0")
+    gsub(pattern = "Taillenumfang ", replacement = "waistCirc_") %>% 
+    gsub(pattern = "Gewicht ", replacement = "weight_") %>% 
+    gsub(pattern = "Start", replacement = "T0")%>% 
+    gsub(pattern = "Sart", replacement = "T0")%>%
+    gsub(pattern = " \\[kg\\]", replacement = "") 
   dat_bodyMeasures <- dat_bodyMeasures %>% 
     rowwise() %>% 
     mutate(systolic_t0_2  = strsplit(bloodPressure_T0_2, split = "/")[[1]][1],
@@ -312,7 +319,7 @@ readAndPrepare_experimentData <- function(path_groupInfoRdata,
            bloodPressure_avgDia_t5 = mean(c(diastolic_t5_2, diastolic_t5_3), na.rm = TRUE),
            across(contains("bloodPressure"), function(x) { ifelse(is.nan(x), NA_real_, x) })) %>% 
     ungroup() %>% 
-    select(Participant_ID, starts_with("bloodPressure_avg"))
+    select(Participant_ID, starts_with(c("bloodPressure_avg", "waistCirc", "weight")))
   dat_bodyMeasures_long <- data.frame(Participant_ID       = rep(dat_bodyMeasures$Participant_ID, times = length(0:5)),
                                       timepoint            = rep(c("T0","T1","T2","T3","T4","T5"), each = nrow(dat_bodyMeasures)),
                                       bloodPressure_avgSys = c(dat_bodyMeasures$bloodPressure_avgSys_t0,
@@ -326,7 +333,19 @@ readAndPrepare_experimentData <- function(path_groupInfoRdata,
                                                                dat_bodyMeasures$bloodPressure_avgDia_t2,
                                                                dat_bodyMeasures$bloodPressure_avgDia_t3,
                                                                dat_bodyMeasures$bloodPressure_avgDia_t4,
-                                                               dat_bodyMeasures$bloodPressure_avgDia_t5))
+                                                               dat_bodyMeasures$bloodPressure_avgDia_t5),
+                                      waistCirc = c(dat_bodyMeasures$waistCirc_T0,
+                                                    dat_bodyMeasures$waistCirc_T1,
+                                                    dat_bodyMeasures$waistCirc_T2,
+                                                    dat_bodyMeasures$waistCirc_T3,
+                                                    dat_bodyMeasures$waistCirc_T4,
+                                                    dat_bodyMeasures$waistCirc_T5),
+                                      weight = c(dat_bodyMeasures$weight_T0,
+                                                 dat_bodyMeasures$weight_T1,
+                                                 dat_bodyMeasures$weight_T2,
+                                                 dat_bodyMeasures$weight_T3,
+                                                 dat_bodyMeasures$weight_T4,
+                                                 dat_bodyMeasures$weight_T5))
   
   
   

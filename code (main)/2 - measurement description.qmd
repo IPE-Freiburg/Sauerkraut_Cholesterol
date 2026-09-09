@@ -132,6 +132,8 @@ apo_markers         <- c("Apo A1" = "apo_a",
 cholesterol_markers <- c("TC"    = "total_chol",
                          "HDL-C" = "hdl_c",
                          "LDL-C" = "ldl_c")
+adiposity_markers <- c("Waist circumference" = "waistCirc",
+                       "Body weight" = "weight")
 other_markers       <- c("TAG"         = "trigl",
                          "Leptin"      = "leptin",
                          "Adiponectin" = "adiponectin")
@@ -149,6 +151,8 @@ marker_units         <- c("Apo A1"                  = "mg/dL",
                           "TC"                      = "mg/dL",
                           "HDL-C"                   = "mg/dL",
                           "LDL-C"                   = "mg/dL",
+                          "Waist circumference"     = "cm",
+                          "Body weight"             = "kg",
                           "TAG"                     = "mg/dL",
                           "Leptin"                  = "pg/mL",
                           "Adiponectin"             = "ng/mL",
@@ -161,19 +165,22 @@ marker_units         <- c("Apo A1"                  = "mg/dL",
                           "Ratio non-HDL-C / apo B" = "ratio",
                           "Ratio TAG / HDL-C"       = "ratio")
 
-col_vector  <- c("apo markers"        = "#E4F5E0",
+
+col_vector  <- c("APO markers"        = "#E4F5E0",
                  "cholesterol"        = "#FDEED9",
+                 "adiposity"          = "#F4D6D6",
                  "other markers"      = "#DBEAFB",
                  "calculated markers" = "#EBE1F4")
-col_vector2 <- c("apo markers"        = "#C8EBC1",
+col_vector2 <- c("APO markers"        = "#C8EBC1",
                  "cholesterol"        = "#FADEB3",
+                 "adiposity"          = "#F2C6C6",
                  "other markers"      = "#B7D4F6",
                  "calculated markers" = "#D6C3E9")
 ```
 
 ```{r create marker dataset}
 # restrict dataset to relevant variables and change marker data to long format
-vector_allMarkers <- unname(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))
+vector_allMarkers <- unname(c(apo_markers, cholesterol_markers, adiposity_markers, other_markers, calculated_markers))
 dat_markers <- dat %>% 
   select(participant_id, timepoint, group, treatment, intervention, inter_treat,
          gender, age, bmi_t0,
@@ -185,10 +192,12 @@ dat_markers <- dat %>%
 dat_markers <- dat_markers %>% 
   mutate(marker_group = case_when(marker %in% apo_markers         ~ "APO markers",
                                   marker %in% cholesterol_markers ~ "cholesterol",
+                                  marker %in% adiposity_markers   ~ "adiposity",
                                   marker %in% other_markers       ~ "other markers",
                                   marker %in% calculated_markers  ~ "calculated markers"),
          marker = case_when(marker_group == "APO markers"   ~ names(apo_markers)[        match(marker, apo_markers)],
                             marker_group == "cholesterol"   ~ names(cholesterol_markers)[match(marker, cholesterol_markers)],
+                            marker_group == "adiposity"   ~ names(adiposity_markers)[match(marker, adiposity_markers)],
                             marker_group == "other markers" ~ names(other_markers)[      match(marker, other_markers)],
                             marker_group == "calculated markers" ~ names(calculated_markers)[match(marker, calculated_markers)]))
 ```
@@ -215,6 +224,7 @@ dat_markers <- dat_markers %>%
 
 ```{r}
 # helper function
+
 plot_oneMarker <- function(markerGroup_name, marker_name, y_log10 = FALSE,
                            col_vec = col_vector, col_vec2 = col_vector2) {
   gg <- dat_markers %>% 
@@ -224,12 +234,12 @@ plot_oneMarker <- function(markerGroup_name, marker_name, y_log10 = FALSE,
     filter(marker_group == markerGroup_name,
            marker       == marker_name) %>% 
     ggplot(aes(x = treatment, y = value)) +
-    geom_boxplot(fill = col_vec2[tolower(markerGroup_name)], width = 0.5) +
+    geom_boxplot(fill = col_vec2[markerGroup_name], width = 0.5) +
     geom_line(aes(group = participant_id, col = value_diffCat), alpha = .3) +
     facet_grid(cols = vars(intervention), rows = vars(marker), scales = "free", space = "free_x") +
     theme(axis.title.x       = element_blank(),
           plot.title         = element_text(hjust = 0.5),
-          strip.background.y = element_rect(fill = col_vec[tolower(markerGroup_name)], color = col_vec[tolower(markerGroup_name)]),
+          strip.background.y = element_rect(fill = col_vec[markerGroup_name], color = col_vec[markerGroup_name]),
           strip.background.x = element_rect(fill = "gray95", color = "gray95"),
           legend.position    = "none")
   
@@ -273,6 +283,23 @@ gg_ldlC <- plot_oneMarker("cholesterol", "LDL-C") + theme(strip.text.x = element
 
 (gg_totC + gg_hdlC) / (gg_ldlC + ggplot())
 ```
+
+
+## Adiposity markers
+
+
+```{r plot Adiposity markers}
+#| warning: false
+#| message: false
+#| fig.width: 10
+#| fig.height: 3
+
+gg_wc <- plot_oneMarker("adiposity", "Waist circumference")
+gg_weight <- plot_oneMarker("adiposity", "Body weight")
+
+gg_wc + gg_weight
+```
+
 
 ## Other markers
 
@@ -328,7 +355,7 @@ Data are rounded as follows:
 #| message: false
 
 # helper vector
-vector_allMarkers_named <- c(apo_markers, cholesterol_markers, other_markers, calculated_markers)
+vector_allMarkers_named <- c(apo_markers, cholesterol_markers, adiposity_markers, other_markers, calculated_markers)
 
 # 1) fresh intervention columns
 dat_freshInt <- dat %>% 
@@ -444,12 +471,14 @@ tab_freshInt %>%
 
 # calculate the correlation matrix
 corr_mat <- dat %>% 
-  select(all_of(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))) %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, adiposity_markers, other_markers, calculated_markers))) %>% 
   cor(method = "spearman", use = "pairwise.complete.obs")
 
 
 # visualize the correlation matrix
+# png("../figures/FigureS7_correlationMatrix.png", width = 1000, height = 1000)
 corrplot(corr_mat, type = "upper", method = "number", addgrid.col = "gray90", tl.col = "gray20")
+# dev.off()
 ```
 
 
@@ -462,7 +491,7 @@ corrplot(corr_mat, type = "upper", method = "number", addgrid.col = "gray90", tl
 
 # calculate the correlation matrix
 corr_mat <- dat %>% 
-  select(all_of(c(apo_markers, cholesterol_markers, other_markers))) %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, adiposity_markers, other_markers))) %>% 
   cor(method = "spearman", use = "pairwise.complete.obs")
 
 
@@ -484,6 +513,6 @@ corrplot(corr_mat, type = "upper", method = "number", addgrid.col = "gray90",
 #| warning: false
 
 dat %>% 
-  select(all_of(c(apo_markers, cholesterol_markers, other_markers, calculated_markers))) %>% 
+  select(all_of(c(apo_markers, cholesterol_markers, adiposity_markers, other_markers, calculated_markers))) %>% 
   ggpairs(axisLabels = "none")
 ```
