@@ -340,12 +340,12 @@ ins_test <- t.test(dat_desc$insulin ~ dat_desc$group, var.equal = FALSE)
 mean_crp        <- mean(dat_desc$scrp) %>% round(2)
 mean_crp_fresh  <- mean(dat_desc$scrp[dat_desc$group == "Fresh first"]) %>% round(2)
 mean_crp_past   <- mean(dat_desc$scrp[dat_desc$group == "Pasteurized first"]) %>% round(2)
-sd_crp          <- sd(dat_desc$scrp)
-sd_crp_fresh    <- sd(dat_desc$scrp[dat_desc$group == "Fresh first"])
-sd_crp_past     <- sd(dat_desc$scrp[dat_desc$group == "Pasteurized first"])
-range_crp       <- range(dat_desc$scrp)
-range_crp_fresh <- range(dat_desc$scrp[dat_desc$group == "Fresh first"])
-range_crp_past  <- range(dat_desc$scrp[dat_desc$group == "Pasteurized first"])
+sd_crp          <- sd(dat_desc$scrp) %>% round(2)
+sd_crp_fresh    <- sd(dat_desc$scrp[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_crp_past     <- sd(dat_desc$scrp[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_crp       <- range(dat_desc$scrp) %>% round(2)
+range_crp_fresh <- range(dat_desc$scrp[dat_desc$group == "Fresh first"]) %>% round(2)
+range_crp_past  <- range(dat_desc$scrp[dat_desc$group == "Pasteurized first"]) %>% round(2)
 
 # 12b) Welch test for hsCRP distribution between groups
 crp_test <- t.test(dat_desc$scrp ~ dat_desc$group, var.equal = FALSE)
@@ -382,7 +382,7 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia,       " +/- ", round(sd_dia,       1), " (", paste(range_dia,       collapse = " - "), ")"),
                               paste0(mean_glc,       " +/- ", round(sd_glc,       1), " (", paste(range_glc,       collapse = " - "), ")"),
                               paste0(mean_ins,       " +/- ", round(sd_ins,       1), " (", paste(range_ins,       collapse = " - "), ")"),
-                              paste0(mean_crp,       " +/- ", round(sd_crp,       1), " (", paste(range_crp,       collapse = " - "), ")")),
+                              paste0(mean_crp,       " +/- ", sd_crp, " (", paste(range_crp,       collapse = " - "), ")")),
            Fresh_first    = c(dat %>% filter(group == "Fresh first") %>%  pull(participant_id) %>% unique() %>% length(),
                               paste0(gender_tab_grouped["Fresh first", "M"], " (", 100*round(gender_pTab_grouped["Fresh first", "M"], 3), "%)"),
                               paste0(gender_tab_grouped["Fresh first", "W"], " (", 100*round(gender_pTab_grouped["Fresh first", "W"], 3), "%)"),
@@ -399,7 +399,7 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia_fresh,       " +/- ", round(sd_dia_fresh,       1), " (", paste(range_dia_fresh,       collapse = " - "), ")"),
                               paste0(mean_glc_fresh,       " +/- ", round(sd_glc_fresh,       1), " (", paste(range_glc_fresh,       collapse = " - "), ")"),
                               paste0(mean_ins_fresh,       " +/- ", round(sd_ins_fresh,       1), " (", paste(range_ins_fresh,       collapse = " - "), ")"),
-                              paste0(mean_crp_fresh,       " +/- ", round(sd_crp_fresh,       1), " (", paste(range_crp_fresh,       collapse = " - "), ")")),
+                              paste0(mean_crp_fresh,       " +/- ", sd_crp_fresh, " (", paste(range_crp_fresh,       collapse = " - "), ")")),
            Past_first     = c(dat %>% filter(group == "Pasteurized first") %>%  pull(participant_id) %>% unique() %>% length(),
                               paste0(gender_tab_grouped["Pasteurized first", "M"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "M"], 3), "%)"),
                               paste0(gender_tab_grouped["Pasteurized first", "W"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "W"], 3), "%)"),
@@ -416,7 +416,7 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia_past,       " +/- ", round(sd_dia_past,       1), " (", paste(range_dia_past,       collapse = " - "), ")"),
                               paste0(mean_glc_past,       " +/- ", round(sd_glc_past,       1), " (", paste(range_glc_past,       collapse = " - "), ")"),
                               paste0(mean_ins_past,       " +/- ", round(sd_ins_past,       1), " (", paste(range_ins_past,       collapse = " - "), ")"),
-                              paste0(mean_crp_past,       " +/- ", round(sd_crp_past,       1), " (", paste(range_crp_past,       collapse = " - "), ")")),
+                              paste0(mean_crp_past,       " +/- ", sd_crp_past, " (", paste(range_crp_past,       collapse = " - "), ")")),
            p_value        = c("",
                               round(gender_test$p.value, 4), "",
                               round(age_test$p.value,       4),
