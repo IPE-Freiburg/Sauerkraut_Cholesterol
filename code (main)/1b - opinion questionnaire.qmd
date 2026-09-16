@@ -1005,15 +1005,17 @@ gg_negFresh + gg_negFresh_sex + gg_negFresh_age + gg_negFresh_BMI +
 ```{r}
 dat2 <- dat
 dat2 <- dat2 %>% 
-  mutate(easyDiet_past = case_when(easyDiet_past >= 8 ~ "very easy",
+  mutate(easyDiet_past2 = case_when(easyDiet_past >= 8 ~ "very easy",
                                    easyDiet_past >= 4 ~ "so so",
                                    easyDiet_past >= 1 ~ "very hard"),
-         easyDiet_past = factor(easyDiet_past, levels = c("very hard", "so so", "very easy")),
-         easyDiet_fresh = case_when(easyDiet_fresh >= 8 ~ "very easy",
+         easyDiet_past2 = factor(easyDiet_past2, levels = c("very hard", "so so", "very easy")),
+         easyDiet_fresh2 = case_when(easyDiet_fresh >= 8 ~ "very easy",
                                     easyDiet_fresh >= 4 ~ "so so",
                                     easyDiet_fresh >= 1 ~ "very hard"),
-         easyDiet_fresh = factor(easyDiet_fresh, levels = c("very hard", "so so", "very easy")),
-         gender        = factor(gender, levels = c("M", "W"), labels = c("male", "female"))) 
+         easyDiet_fresh2 = factor(easyDiet_fresh2, levels = c("very hard", "so so", "very easy")),
+         gender        = factor(gender, levels = c("M", "W"), labels = c("male", "female")))
+dat2 <- subset(dat2, timepoint=="T4")
+dat2 <- subset(dat2, !participant_id %in% c("SK016", "SK010", "SK041", "SK042", "SK072")) # remove excluded participants
 ```
 
 ```{r}
@@ -1030,24 +1032,30 @@ create_tbl <- function(row_var, missing="ifany"){
   
   return(tb)
 }
-tb_past_noNA <- create_tbl("easyDiet_past", missing="no")
-tb_fresh_noNA <- create_tbl("easyDiet_fresh", missing="no")
+# tb_past2_noNA <- create_tbl("easyDiet_past2", missing="no")
+# tb_fresh2_noNA <- create_tbl("easyDiet_fresh2", missing="no")
+
+tb_past2 <- create_tbl("easyDiet_past2")
+tb_fresh2 <- create_tbl("easyDiet_fresh2")
 
 tb_past <- create_tbl("easyDiet_past")
 tb_fresh <- create_tbl("easyDiet_fresh")
+tb_no_other_food <- create_tbl("easyNotEatingOtherFoods")
 ```
 
 ```{r}
-# openxlsx::write.xlsx(
-#   list(
-#     "Fresh without NA" = tb_fresh_noNA,
-#     "Fresh with NA" = tb_fresh,
-#     "Past without NA" = tb_past_noNA,
-#     "Past with NA" = tb_past
-#   ),
-#   file = "../figures/compliance.xlsx",
-#   rowNames = FALSE
-# )
+openxlsx::write.xlsx(
+  list(
+    "Fresh - all points" = tb_fresh,
+    "Past - all points" = tb_past,
+    "No other food - all points" = tb_no_other_food,
+    "Fresh" = tb_fresh2,
+    "Past" = tb_past2
+  ),
+  file = "../figures/compliance.xlsx",
+  rowNames = FALSE
+)
 ```
+
 
 
