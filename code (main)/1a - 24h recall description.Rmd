@@ -1,0 +1,192 @@
+---
+title: "24h recall description"
+output:
+  html_document:
+    toc: yes
+    toc_depth: '3'
+    df_print: paged
+  html_notebook:
+    number_sections: yes
+    toc: yes
+    toc_depth: 3
+  pdf_document:
+    toc: yes
+    toc_depth: '3'
+---
+
+
+
+
+
+```{r packages}
+#| warning: false
+
+Sys.setenv(LANG = "en")
+library(sauerkrautCholBuddy)
+library(SummarizedExperiment) # microbiome analysis
+library(mia)                  # microbiome analysis
+
+library(dplyr)      # data handling
+library(tidyr)      # data transformation
+library(kableExtra) # print tables
+
+library(ggplot2)
+library(patchwork)
+```
+
+
+# Data preparation
+
+
+```{r}
+load("Q:/IPE-P-Sauerkrautstudie/Dife (Ernährungsfragebögen)/DATA_24_recall.RData")
+```
+
+
+```{r set file paths}
+define_dataPaths()
+```
+
+```{r read data}
+#| warning: false
+dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_groupInfoRdata,
+                                         path_participantRdata         = path_participantRdata,
+                                         path_samplesIDxlsx            = path_samplesIDxlsx,
+                                         path_dietInfoCsv              = path_dietInfoCsv,
+                                         path_nutrientInfoCsv          = path_nutrientInfoCsv,
+                                         path_bloodMetabolomeXlsx      = path_bloodMetabolomeXlsx,
+                                         path_stoolMetabolomeXlsx      = path_stoolMetabolomeXlsx,
+                                         path_T4questXlsx              = path_T4questXlsx,
+                                         path_stoolInfoXlsx            = path_stoolInfoXlsx,
+                                         path_bodyMeasuresXlsx         = path_bodyMeasuresXlsx,
+                                         path_sampleLookupXlsx         = path_sampleLookupXlsx,
+                                         path_krautLookupXlsx          = path_krautLookupXlsx,
+                                         exclude_medicatedParticipants = FALSE,
+                                         exclude_sickParticipants      = "no exclusion")
+names(dat_exp)[names(dat_exp) == "participant_id"] <- "ID"
+
+dat_exp <- dat_exp %>% 
+  select(ID, timepoint, part_time, group, treatment, intervention, period, inter_treat) 
+```
+
+```{r}
+unique(DATA_24_recall$ID[!DATA_24_recall$ID %in% dat_exp$ID])
+# [1] "SK034" "SK038" "SK091"
+# Those participants are not in dat_exp and are removed in the merging
+```
+
+
+```{r}
+dat <- merge(dat_exp, DATA_24_recall, by= c("ID", "timepoint"))
+
+dat <- subset(dat, !ID %in% c("SK016", "SK010", "SK041", "SK042", "SK072"))
+# Participants excluded
+```
+
+```{r paged.print=FALSE}
+# 1 participant only without 24h recall dietary data
+dat %>%
+  filter(is.na(Intake)) %>%
+  group_by(food_group) %>%
+  summarise(
+    IDs = paste(unique(ID), collapse = ", "),
+    .groups = "drop"
+  )
+
+# # A tibble: 11 × 2
+#    food_group IDs         
+#    <chr>      <chr>       
+#  1 alcohol    SK064       
+#  2 allgroups  SK002, SK064
+#  3 dairy      SK064       
+#  4 fish       SK064       
+#  5 fruits     SK064       
+#  6 grains     SK064       
+#  7 meat       SK064       
+#  8 nuts       SK064       
+#  9 potatoes   SK064       
+# 10 sweet      SK064       
+# 11 veg        SK064      
+```
+
+# Plots
+```{r}
+library(dplyr)
+library(ggplot2)
+
+food_colors <- c(
+  fish     = "#0072B2",  # blue
+  sweet    = "#e6beff",  # orange
+  veg      = "#1B9E77",  # green
+  dairy    = "#A6CEE3",  # light blue
+  grains   = "#ffe119",  # yellow
+  fruits   = "#bfef45",  # vermillion
+  nuts     = "#ffd8b1",  # pink/purple
+  potatoes = "#9C755F",  # grey
+  alcohol  = "#000000",  # purple
+  meat     = "#e6194B"   # red
+)
+
+
+
+DATA_plot <- subset(dat, food_group != "allgroups")
+
+DATA_plot <- DATA_plot %>%
+  group_by(timepoint, food_group, group) %>%
+  summarise(
+    mean_intake = mean(Intake, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+p1 <- ggplot(DATA_plot, aes(x = timepoint, y = mean_intake, group = food_group , colour = food_group )) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ group, scales = "free_y") +
+  scale_colour_manual(values = food_colors) +
+  theme_classic() +
+  labs(x = "Timepoint", y = "Mean intake", colour = "Intervention")
+
+p1
+```
+
+```{r}
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+p2 <- ggplot(DATA_plot, aes(x = timepoint, y = mean_intake, group = group , colour = group )) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ food_group, scales = "free_y") +
+  scale_colour_manual(values = cols) +
+  theme_classic() +
+  labs(x = "Timepoint", y = "Mean intake", colour = "Intervention")
+p2 
+```
+
+
+```{r}
+DATA_plot <- subset(dat, food_group != "allgroups")
+
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+p3 <- ggplot(DATA_plot, aes(x = timepoint, y = Intake, group = group , colour = group )) +
+   geom_jitter(width = 0.12, alpha = 0.4, size = 0.8)+
+  stat_summary(fun = mean, geom = "line", linewidth = 1) +
+  stat_summary(fun = mean, geom = "point", size = 2) +
+  facet_wrap(~ food_group, scales = "free_y") +
+  scale_colour_manual(values = cols) +
+  theme_classic() +
+  labs(
+    x = "Timepoint",
+    y = "Intake",
+    colour = "Group"
+  )
+p3
+```
+
+
+
+```{r}
+ggsave("24hrecall_V1.png", p1, width = 10.5, height = 5, dpi = 300)
+ggsave("24hrecall_V2.png", p2, width = 10.5, height = 7, dpi = 300)
+ggsave("24hrecall_V3.png", p3, width = 10.5, height = 7, dpi = 300)
+```
+
+
