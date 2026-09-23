@@ -100,7 +100,10 @@ readAndPrepare_experimentData <- function(path_groupInfoRdata,
     dplyr::rename(Participant_ID         = subj_id,
                   dailyConsumption_fiber = ZB,
                   dailyConsumption_fat   = ZF,
-                  dailyConsumption_water = ZW) %>% 
+                  dailyConsumption_water = ZW,
+                  dailyConsumption_protein = ZE,
+                  dailyConsumption_carbohydrates = ZK,
+                  dailyConsumption_energy = GJ) %>% 
     select(Participant_ID, starts_with("daily"))
   
   

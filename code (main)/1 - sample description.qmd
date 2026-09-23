@@ -19,6 +19,9 @@ library(mia)                  # microbiome analysis
 library(dplyr)      # data handling
 library(tidyr)      # data transformation
 library(kableExtra) # print tables
+
+library(ggplot2)
+library(patchwork)
 ```
 
 
@@ -53,6 +56,9 @@ tse <- readAndPrepare_mainTaxonomicData(path_groupInfoRdata               = path
                                         exclude_medicatedParticipants     = FALSE,
                                         exclude_sickParticipants          = "no exclusion")
 
+# Transform kj to kcal
+tse$dailyConsumption_energy <- tse$dailyConsumption_energy/4.184
+
 dat <- tse %>% 
   colData() %>% 
   as.data.frame()
@@ -79,6 +85,7 @@ dat_exp <- readAndPrepare_experimentData(path_groupInfoRdata           = path_gr
                                          path_krautLookupXlsx          = path_krautLookupXlsx,
                                          exclude_medicatedParticipants = FALSE,
                                          exclude_sickParticipants      = "no exclusion")
+
 
 # cholesterol data
 dat_chol <- readxl::read_excel(path_cholesterolXlsx, na = "QNS") %>% 
@@ -158,7 +165,7 @@ dat <- dat %>%
 ```
 
 
-# Sample description table
+# Tables
 
 Only timepoint T1 (the measurements before the first intervention) were analyzed.
 
@@ -174,6 +181,8 @@ Hypothesis tests:
 - metric parameters: Welch test (two-sample t-test without assumed identity of variances)
 
 
+## Sample description
+
 ```{r table preparations}
 # create a dataset only with the relevant information
 dat_desc <- dat %>%
@@ -183,8 +192,7 @@ dat_desc <- dat %>%
                              bmi_t0 < 30   ~ "Overweight",
                              TRUE          ~ "Obesity I"),
          bmi_cat = factor(bmi_cat, levels = c("Underweight", "Normal", "Overweight", "Obesity I"))) %>% 
-  select(participant_id, group, gender, age, weight_t0, bmi_t0, bmi_cat, waistCirc_t0, diet_veggie, alcohol_perWeek,
-         bloodPressure_avgSys, bloodPressure_avgDia, glucose, insulin, scrp)
+  select(participant_id, group, gender, age, weight_t0, bmi_t0, bmi_cat, waistCirc_t0, diet_veggie, alcohol_perWeek, bloodPressure_avgSys, bloodPressure_avgDia, glucose, insulin, scrp, dailyConsumption_fiber, dailyConsumption_protein, dailyConsumption_fat, dailyConsumption_carbohydrates, dailyConsumption_energy)
 
 # 1a) gender frequency table
 gender_tab          <- table(dat_desc$gender)
@@ -349,6 +357,81 @@ range_crp_past  <- range(dat_desc$scrp[dat_desc$group == "Pasteurized first"]) %
 
 # 12b) Welch test for hsCRP distribution between groups
 crp_test <- t.test(dat_desc$scrp ~ dat_desc$group, var.equal = FALSE)
+
+
+# 13) fiber
+mean_fib        <- mean(dat_desc$dailyConsumption_fiber) %>% round(2)
+mean_fib_fresh  <- mean(dat_desc$dailyConsumption_fiber[dat_desc$group == "Fresh first"]) %>% round(2)
+mean_fib_past   <- mean(dat_desc$dailyConsumption_fiber[dat_desc$group == "Pasteurized first"]) %>% round(2)
+sd_fib          <- sd(dat_desc$dailyConsumption_fiber) %>% round(2)
+sd_fib_fresh    <- sd(dat_desc$dailyConsumption_fiber[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_fib_past     <- sd(dat_desc$dailyConsumption_fiber[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_fib       <- range(dat_desc$dailyConsumption_fiber) %>% round(2)
+range_fib_fresh <- range(dat_desc$dailyConsumption_fiber[dat_desc$group == "Fresh first"]) %>% round(2)
+range_fib_past  <- range(dat_desc$dailyConsumption_fiber[dat_desc$group == "Pasteurized first"]) %>% round(2)
+
+# 13b) Welch test for dailyConsumption_fiber distribution between groups
+fib_test <- t.test(dat_desc$dailyConsumption_fiber ~ dat_desc$group, var.equal = FALSE)
+
+
+# 14) protein
+mean_prot        <- mean(dat_desc$dailyConsumption_protein) %>% round(2)
+mean_prot_fresh  <- mean(dat_desc$dailyConsumption_protein[dat_desc$group == "Fresh first"]) %>% round(2)
+mean_prot_past   <- mean(dat_desc$dailyConsumption_protein[dat_desc$group == "Pasteurized first"]) %>% round(2)
+sd_prot          <- sd(dat_desc$dailyConsumption_protein) %>% round(2)
+sd_prot_fresh    <- sd(dat_desc$dailyConsumption_protein[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_prot_past     <- sd(dat_desc$dailyConsumption_protein[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_prot       <- range(dat_desc$dailyConsumption_protein) %>% round(2)
+range_prot_fresh <- range(dat_desc$dailyConsumption_protein[dat_desc$group == "Fresh first"]) %>% round(2)
+range_prot_past  <- range(dat_desc$dailyConsumption_protein[dat_desc$group == "Pasteurized first"]) %>% round(2)
+
+# 14b) Welch test for dailyConsumption_protein distribution between groups
+prot_test <- t.test(dat_desc$dailyConsumption_protein ~ dat_desc$group, var.equal = FALSE)
+
+
+# 15) fat
+mean_fat        <- mean(dat_desc$dailyConsumption_fat) %>% round(2)
+mean_fat_fresh  <- mean(dat_desc$dailyConsumption_fat[dat_desc$group == "Fresh first"]) %>% round(2)
+mean_fat_past   <- mean(dat_desc$dailyConsumption_fat[dat_desc$group == "Pasteurized first"]) %>% round(2)
+sd_fat          <- sd(dat_desc$dailyConsumption_fat) %>% round(2)
+sd_fat_fresh    <- sd(dat_desc$dailyConsumption_fat[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_fat_past     <- sd(dat_desc$dailyConsumption_fat[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_fat       <- range(dat_desc$dailyConsumption_fat) %>% round(2)
+range_fat_fresh <- range(dat_desc$dailyConsumption_fat[dat_desc$group == "Fresh first"]) %>% round(2)
+range_fat_past  <- range(dat_desc$dailyConsumption_fat[dat_desc$group == "Pasteurized first"]) %>% round(2)
+
+# 15b) Welch test for dailyConsumption_fat distribution between groups
+fat_test <- t.test(dat_desc$dailyConsumption_fat ~ dat_desc$group, var.equal = FALSE)
+
+
+# 16) carbohydrates
+mean_carb        <- mean(dat_desc$dailyConsumption_carbohydrates) %>% round(2)
+mean_carb_fresh  <- mean(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Fresh first"]) %>% round(2)
+mean_carb_past   <- mean(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Pasteurized first"]) %>% round(2)
+sd_carb          <- sd(dat_desc$dailyConsumption_carbohydrates) %>% round(2)
+sd_carb_fresh    <- sd(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_carb_past     <- sd(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_carb       <- range(dat_desc$dailyConsumption_carbohydrates) %>% round(2)
+range_carb_fresh <- range(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Fresh first"]) %>% round(2)
+range_carb_past  <- range(dat_desc$dailyConsumption_carbohydrates[dat_desc$group == "Pasteurized first"]) %>% round(2)
+
+# 16b) Welch test for dailyConsumption_carbohydrates distribution between groups
+carb_test <- t.test(dat_desc$dailyConsumption_carbohydrates ~ dat_desc$group, var.equal = FALSE)
+
+
+# 17) calories
+mean_cal        <- mean(dat_desc$dailyConsumption_energy) %>% round(2)
+mean_cal_fresh  <- mean(dat_desc$dailyConsumption_energy[dat_desc$group == "Fresh first"]) %>% round(2)
+mean_cal_past   <- mean(dat_desc$dailyConsumption_energy[dat_desc$group == "Pasteurized first"]) %>% round(2)
+sd_cal          <- sd(dat_desc$dailyConsumption_energy) %>% round(2)
+sd_cal_fresh    <- sd(dat_desc$dailyConsumption_energy[dat_desc$group == "Fresh first"]) %>% round(2)
+sd_cal_past     <- sd(dat_desc$dailyConsumption_energy[dat_desc$group == "Pasteurized first"]) %>% round(2)
+range_cal       <- range(dat_desc$dailyConsumption_energy) %>% round(2)
+range_cal_fresh <- range(dat_desc$dailyConsumption_energy[dat_desc$group == "Fresh first"]) %>% round(2)
+range_cal_past  <- range(dat_desc$dailyConsumption_energy[dat_desc$group == "Pasteurized first"]) %>% round(2)
+
+# 17b) Welch test for dailyConsumption_energy distribution between groups
+cal_test <- t.test(dat_desc$dailyConsumption_energy ~ dat_desc$group, var.equal = FALSE)
 ```
 
 
@@ -365,7 +448,12 @@ data.frame(Characteristic = c("N",
                               "mean dia. blood pressure +/- std. dev. (min. - max.)",
                               "mean blood glucose +/- std. dev. (min. - max.)",
                               "mean insulin +/- std. dev. (min. - max.)",
-                              "mean hsCRP +/- std. dev. (min. - max.)"),
+                              "mean hsCRP +/- std. dev. (min. - max.)",
+                              "mean fiber +/- std. dev. (min. - max.)",
+                              "mean protein +/- std. dev. (min. - max.)",
+                              "mean fat +/- std. dev. (min. - max.)",
+                              "mean carbohydrate +/- std. dev. (min. - max.)",
+                              "mean calorie +/- std. dev. (min. - max.)"),
            Full_sample    = c(dat %>% pull(participant_id) %>% unique() %>% length(),
                               paste0(gender_tab["M"], " (", 100*round(gender_pTab["M"], 3), "%)"),
                               paste0(gender_tab["W"], " (", 100*round(gender_pTab["W"], 3), "%)"),
@@ -382,7 +470,12 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia,       " +/- ", round(sd_dia,       1), " (", paste(range_dia,       collapse = " - "), ")"),
                               paste0(mean_glc,       " +/- ", round(sd_glc,       1), " (", paste(range_glc,       collapse = " - "), ")"),
                               paste0(mean_ins,       " +/- ", round(sd_ins,       1), " (", paste(range_ins,       collapse = " - "), ")"),
-                              paste0(mean_crp,       " +/- ", sd_crp, " (", paste(range_crp,       collapse = " - "), ")")),
+                              paste0(mean_crp,       " +/- ", sd_crp, " (", paste(range_crp,       collapse = " - "), ")"),
+                              paste0(mean_fib,       " +/- ", sd_fib, " (", paste(range_fib,       collapse = " - "), ")"),
+                              paste0(mean_prot,      " +/- ", sd_prot, " (", paste(range_prot,       collapse = " - "), ")"),
+                              paste0(mean_fat,       " +/- ", sd_fat, " (", paste(range_fat,       collapse = " - "), ")"),
+                              paste0(mean_carb,      " +/- ", sd_carb, " (", paste(range_carb,       collapse = " - "), ")"),
+                              paste0(mean_cal,       " +/- ", sd_cal, " (", paste(range_cal,       collapse = " - "), ")")),
            Fresh_first    = c(dat %>% filter(group == "Fresh first") %>%  pull(participant_id) %>% unique() %>% length(),
                               paste0(gender_tab_grouped["Fresh first", "M"], " (", 100*round(gender_pTab_grouped["Fresh first", "M"], 3), "%)"),
                               paste0(gender_tab_grouped["Fresh first", "W"], " (", 100*round(gender_pTab_grouped["Fresh first", "W"], 3), "%)"),
@@ -399,7 +492,12 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia_fresh,       " +/- ", round(sd_dia_fresh,       1), " (", paste(range_dia_fresh,       collapse = " - "), ")"),
                               paste0(mean_glc_fresh,       " +/- ", round(sd_glc_fresh,       1), " (", paste(range_glc_fresh,       collapse = " - "), ")"),
                               paste0(mean_ins_fresh,       " +/- ", round(sd_ins_fresh,       1), " (", paste(range_ins_fresh,       collapse = " - "), ")"),
-                              paste0(mean_crp_fresh,       " +/- ", sd_crp_fresh, " (", paste(range_crp_fresh,       collapse = " - "), ")")),
+                              paste0(mean_crp_fresh,       " +/- ", sd_crp_fresh, " (", paste(range_crp_fresh,       collapse = " - "), ")"),
+                              paste0(mean_fib_fresh,      " +/- ", sd_fib_fresh, " (", paste(range_fib_fresh,       collapse = " - "), ")"),
+                              paste0(mean_prot_fresh,      " +/- ", sd_prot_fresh, " (", paste(range_prot_fresh,       collapse = " - "), ")"),
+                              paste0(mean_fat_fresh,       " +/- ", sd_fat_fresh, " (", paste(range_fat_fresh,       collapse = " - "), ")"),
+                              paste0(mean_carb_fresh,      " +/- ", sd_carb_fresh, " (", paste(range_carb_fresh,       collapse = " - "), ")"),
+                              paste0(mean_cal_fresh,       " +/- ", sd_cal_fresh, " (", paste(range_cal_fresh,       collapse = " - "), ")")),
            Past_first     = c(dat %>% filter(group == "Pasteurized first") %>%  pull(participant_id) %>% unique() %>% length(),
                               paste0(gender_tab_grouped["Pasteurized first", "M"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "M"], 3), "%)"),
                               paste0(gender_tab_grouped["Pasteurized first", "W"], " (", 100*round(gender_pTab_grouped["Pasteurized first", "W"], 3), "%)"),
@@ -416,20 +514,34 @@ data.frame(Characteristic = c("N",
                               paste0(mean_dia_past,       " +/- ", round(sd_dia_past,       1), " (", paste(range_dia_past,       collapse = " - "), ")"),
                               paste0(mean_glc_past,       " +/- ", round(sd_glc_past,       1), " (", paste(range_glc_past,       collapse = " - "), ")"),
                               paste0(mean_ins_past,       " +/- ", round(sd_ins_past,       1), " (", paste(range_ins_past,       collapse = " - "), ")"),
-                              paste0(mean_crp_past,       " +/- ", sd_crp_past, " (", paste(range_crp_past,       collapse = " - "), ")")),
+                              paste0(mean_crp_past,       " +/- ", sd_crp_past, " (", paste(range_crp_past,       collapse = " - "), ")"),
+                              paste0(mean_fib_past,       " +/- ", sd_fib_past, " (", paste(range_fib_past,       collapse = " - "), ")"),
+                              paste0(mean_prot_past,      " +/- ", sd_prot_past, " (", paste(range_prot_past,       collapse = " - "), ")"),
+                              paste0(mean_fat_past,       " +/- ", sd_fat_past, " (", paste(range_fat_past,       collapse = " - "), ")"),
+                              paste0(mean_carb_past,      " +/- ", sd_carb_past, " (", paste(range_carb_past,       collapse = " - "), ")"),
+                              paste0(mean_cal_past,       " +/- ", sd_cal_past, " (", paste(range_cal_past,       collapse = " - "), ")")),
            p_value        = c("",
-                              round(gender_test$p.value, 4), "",
+                              round(gender_test$p.value,    4), 
+                              "",
                               round(age_test$p.value,       4),
                               round(weight_test$p.value,    4),
                               round(BMI_test$p.value,       4),
                               round(waistCirc_test$p.value, 4),
-                              round(diet_test$p.value, 4), "",
-                              round(alcohol_test$p.value, 4), "", "",
+                              round(diet_test$p.value,      4), 
+                              "",
+                              round(alcohol_test$p.value,   4), 
+                              "", 
+                              "",
                               round(sys_test$p.value,       4),
                               round(dia_test$p.value,       4),
                               round(glc_test$p.value,       4),
                               round(ins_test$p.value,       4),
-                              round(crp_test$p.value,       4))) %>% 
+                              round(crp_test$p.value,       4),
+                              round(fib_test$p.value,      4),
+                              round(prot_test$p.value,      4),
+                              round(fat_test$p.value,       4),
+                              round(carb_test$p.value,      4),
+                              round(cal_test$p.value,       4))) %>% 
   rename("Full sample"              = Full_sample,
          "Fresh intervention first" = Fresh_first,
          "Past. intervention first" = Past_first,
@@ -439,7 +551,7 @@ data.frame(Characteristic = c("N",
 ```
 
 
-## Same table for outcome parameters
+## Outcome parameters
 
 ```{r}
 # create a dataset only with the relevant information
@@ -782,3 +894,70 @@ data.frame(Characteristic = c("N",
   kable() %>% 
   kable_styling()
 ```
+
+
+
+# Figures
+```{r}
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+
+plot2vars <- function(DATA, var1, var2, valColor=NULL, title="", 
+                      subtitle=NULL){
+  
+  if(is.null(valColor)) valColor <- cols
+  guides_col <- "none"
+  guides_fill <- "none"
+
+  
+  pp <- ggplot(DATA, aes(.data[[var1]], .data[[var2]], color=.data[[var1]], fill=.data[[var1]])) +
+    stat_boxplot(geom = "errorbar", color="azure4", width=0.2, na.rm = TRUE) + 
+    geom_jitter( width = 0.15, height=0, size=1.2, alpha=0.7, na.rm = TRUE)  +
+    scale_colour_manual(values= valColor) + 
+    geom_violin(color="gray60", linewidth=0.7, width= 0.6, alpha=0.1, na.rm = TRUE)   + 
+    geom_boxplot(color="gray40", width= 0.2, alpha=0.5, outlier.shape = NA, na.rm = TRUE)  +  
+    scale_fill_manual(values = valColor, name = var2) 
+  # guides_fill <- NULL
+  
+  
+  pp <- pp  +
+    labs(title=title, subtitle=subtitle) + 
+    xlab("") + ylab("") + theme_minimal() + 
+    guides(color=guides_col, fill=guides_fill) +
+    theme(strip.background = element_rect(fill="steelblue", linewidth=1.5, linetype="solid"),
+          strip.text = element_text(face="bold"))
+
+  
+  return(pp)
+}
+
+
+```
+
+```{r}
+#| fig-height: 7
+#| fig-width: 11
+new_labels <- c("Fresh first"= "Group A", "Pasteurized first"= "Group B")
+p1 <- plot2vars(dat_desc, "group", "dailyConsumption_fiber", title="Fiber consumption (gr/day)")+ scale_x_discrete(labels = new_labels)
+p2 <- plot2vars(dat_desc, "group", "dailyConsumption_protein", title="Protein consumption (gr/day)")+ scale_x_discrete(labels = new_labels)
+p3 <- plot2vars(dat_desc, "group", "dailyConsumption_fat", title="Fat consumption (gr/day)")+ scale_x_discrete(labels = new_labels)
+p4 <- plot2vars(dat_desc, "group", "dailyConsumption_carbohydrates", title="Carbohydrates consumption (gr/day)")+ scale_x_discrete(labels = new_labels)
+p5 <- plot2vars(dat_desc, "group", "dailyConsumption_energy", title="Daily calorie intake (kcal/day)")+ scale_x_discrete(labels = new_labels)
+
+p_all <- p1 + p2 + p3 + p4 + p5 +
+  plot_layout(ncol = 3)
+
+p_all
+```
+
+```{r}
+ggsave(
+  "dietary_intake_baseline.png",
+  p_all,
+  width = 10.5,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+
