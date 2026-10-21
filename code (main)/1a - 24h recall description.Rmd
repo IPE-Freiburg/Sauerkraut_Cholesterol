@@ -32,6 +32,8 @@ library(kableExtra) # print tables
 
 library(ggplot2)
 library(patchwork)
+library(ggnewscale) # new color scale
+library(ggh4x)  
 ```
 
 
@@ -84,93 +86,159 @@ dat <- subset(dat, !ID %in% c("SK016", "SK010", "SK041", "SK042", "SK072"))
 ```
 
 ```{r paged.print=FALSE}
-# 1 participant only without 24h recall dietary data
+# 1 participant only without 24h recall dietary data at T3
 dat %>%
   filter(is.na(Intake)) %>%
-  group_by(food_group) %>%
+  group_by(food_group, timepoint) %>%
   summarise(
     IDs = paste(unique(ID), collapse = ", "),
     .groups = "drop"
   )
 
-# # A tibble: 11 × 2
-#    food_group IDs         
-#    <chr>      <chr>       
-#  1 alcohol    SK064       
-#  2 allgroups  SK002, SK064
-#  3 dairy      SK064       
-#  4 fish       SK064       
-#  5 fruits     SK064       
-#  6 grains     SK064       
-#  7 meat       SK064       
-#  8 nuts       SK064       
-#  9 potatoes   SK064       
-# 10 sweet      SK064       
-# 11 veg        SK064      
+# # A tibble: 12 × 3
+#    food_group timepoint IDs  
+#    <chr>      <ord>     <chr>
+#  1 alcohol    T3        SK064
+#  2 allgroups  T3        SK064
+#  3 allgroups  T4        SK002
+#  4 dairy      T3        SK064
+#  5 fish       T3        SK064
+#  6 fruits     T3        SK064
+#  7 grains     T3        SK064
+#  8 meat       T3        SK064
+#  9 nuts       T3        SK064
+# 10 potatoes   T3        SK064
+# 11 sweet      T3        SK064
+# 12 veg        T3        SK064   
+
+# SK002 misses values at T4 for subgr 4_3 “Fat used in the preparation of meat or meat products” (food group not studied).
 ```
 
 # Plots
+
+## data to plot
 ```{r}
 library(dplyr)
 library(ggplot2)
 
 food_colors <- c(
-  fish     = "#0072B2",  # blue
-  sweet    = "#e6beff",  # orange
-  veg      = "#1B9E77",  # green
-  dairy    = "#A6CEE3",  # light blue
-  grains   = "#ffe119",  # yellow
-  fruits   = "#bfef45",  # vermillion
-  nuts     = "#ffd8b1",  # pink/purple
-  potatoes = "#9C755F",  # grey
-  alcohol  = "#000000",  # purple
-  meat     = "#e6194B"   # red
+  fish     = "#0072B2",  
+  sweet    = "#e6beff",  
+  veg      = "#1B9E77",  
+  dairy    = "#A6CEE3", 
+  grains   = "#ffe119", 
+  fruits   = "#bfef45", 
+  nuts     = "#ffd8b1",  
+  potatoes = "#9C755F", 
+  alcohol  = "#000000", 
+  meat     = "#e6194B" 
 )
 
+
+food_labels <- c(
+  fish = "Fish", sweet = "Sweets", veg = "Vegetables", dairy = "Dairy",
+  grains = "Grains", fruits = "Fruits", nuts = "Nuts",
+  potatoes = "Potatoes", alcohol = "Alcohol", meat = "Meat"
+)
 
 
 DATA_plot <- subset(dat, food_group != "allgroups")
 
-DATA_plot <- DATA_plot %>%
+DATA_plot_summarized <- DATA_plot %>%
   group_by(timepoint, food_group, group) %>%
   summarise(
     mean_intake = mean(Intake, na.rm = TRUE),
+    sd_intake   = sd(Intake, na.rm = TRUE),    
+    n           = sum(!is.na(Intake)),
+    n_cons      = sum(Intake > 0, na.rm=T),
+    prop        = n_cons / n * 100,
     .groups = "drop"
   )
-
-p1 <- ggplot(DATA_plot, aes(x = timepoint, y = mean_intake, group = food_group , colour = food_group )) +
-  geom_line(linewidth = 1) +
-  geom_point(size = 2) +
-  facet_wrap(~ group, scales = "free_y") +
-  scale_colour_manual(values = food_colors) +
-  theme_classic() +
-  labs(x = "Timepoint", y = "Mean intake", colour = "Intervention")
-
-p1
 ```
 
 ```{r}
-cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
-p2 <- ggplot(DATA_plot, aes(x = timepoint, y = mean_intake, group = group , colour = group )) +
+table(DATA_plot_summarized$n, DATA_plot_summarized$timepoint, useNA="a")
+  #      T1 T2 T3 T4 T5 <NA>
+  # 39   10 10 10 10 10    0
+  # 45    0  0 10  0  0    0
+  # 46   10 10  0 10 10    0
+  # <NA>  0  0  0  0  0    0
+# Only 45 participant at T3 because SK064 is missing
+```
+
+
+## Plots trial
+```{r}
+p0 <- ggplot(DATA_plot_summarized, aes(x = timepoint, y = prop, group = food_group , colour = food_group )) +
   geom_line(linewidth = 1) +
   geom_point(size = 2) +
-  facet_wrap(~ food_group, scales = "free_y") +
+  facet_wrap(~ group) +
+  scale_colour_manual(values = food_colors, labels=food_labels) +
+  scale_y_continuous(limits = c(0, 100)) +
+  theme_minimal() +
+  theme(strip.text       = element_text(face = "bold", size=10)) +
+  labs(x = "Timepoint", y = "% Participants consuming", colour = "Food group")
+
+  
+p0
+```
+
+```{r}
+# Mean intake by food item without measure of variability
+p1 <- ggplot(DATA_plot_summarized, aes(x = timepoint, y = mean_intake, group = food_group , colour = food_group )) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ group, scales = "free_y") +
+  scale_colour_manual(values = food_colors, labels=food_labels) +
+  theme_classic() +
+  labs(x = "Timepoint", y = "Mean intake", colour = "Food group")
+
+p1
+
+# Mean intake by food item with sd (very large)
+p1b <- ggplot(DATA_plot_summarized, aes(x = timepoint, y = mean_intake, group = food_group , colour = food_group, fill = food_group)) +
+  geom_ribbon(aes(ymin = mean_intake - sd_intake,
+                  ymax = mean_intake + sd_intake),
+              alpha = 0.15, colour = NA) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ group, scales = "free_y") +
+  scale_colour_manual(values = food_colors, labels=food_labels)  +
+  scale_fill_manual(values = food_colors, labels=food_labels) +
+  theme_classic() +
+  labs(x = "Timepoint", y = "Mean intake + sd", colour = "Food group", fill = "Food group")
+
+p1b
+```
+
+```{r}
+# Mean intake by food item without measure of variability
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+p2 <- ggplot(DATA_plot_summarized, aes(x = timepoint, y = mean_intake, group = group , colour = group))+
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ food_group, scales = "free_y",
+             labeller = labeller(food_group = food_labels)) +
   scale_colour_manual(values = cols) +
+  scale_fill_manual(values = cols) +
   theme_classic() +
   labs(x = "Timepoint", y = "Mean intake", colour = "Intervention")
 p2 
 ```
 
 
+
 ```{r}
+# Mean intake by food item with individual intake
 DATA_plot <- subset(dat, food_group != "allgroups")
 
 cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
 p3 <- ggplot(DATA_plot, aes(x = timepoint, y = Intake, group = group , colour = group )) +
-   geom_jitter(width = 0.12, alpha = 0.4, size = 0.8)+
+   geom_jitter(width = 0.12, height = 0.1, alpha = 0.4, size = 0.8)+
   stat_summary(fun = mean, geom = "line", linewidth = 1) +
   stat_summary(fun = mean, geom = "point", size = 2) +
-  facet_wrap(~ food_group, scales = "free_y") +
+  facet_wrap(~ food_group, scales = "free_y",
+             labeller = labeller(food_group = food_labels)) +
   scale_colour_manual(values = cols) +
   theme_classic() +
   labs(
@@ -182,11 +250,63 @@ p3
 ```
 
 
+```{r}
+# Mean intake by food item with individual intake
+
+ 
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+p3b <- ggplot(DATA_plot, aes(x = timepoint, y = Intake, group = group , colour = food_group )) +
+  geom_jitter(width = 0.2, height = 0.1, alpha = 0.6, size = 0.8)+
+  scale_colour_manual(values = food_colors, guide = "none") +
+  new_scale_colour() +
+  stat_summary(aes(group = group, colour = group),fun = mean, geom = "line", linewidth = 1) +
+  stat_summary(aes(group = group, colour = group),fun = mean, geom = "point", size = 2) +
+  scale_colour_manual(values = cols, name = "Sequence group (mean)") +
+  facet_wrap(~ food_group, scales = "free_y",
+             labeller = labeller(food_group = food_labels)) +
+  theme_classic() +
+  labs(x = "Timepoint", y = "Number of different items consumed")
+p3b
+```
+
 
 ```{r}
-ggsave("24hrecall_V1.png", p1, width = 10.5, height = 5, dpi = 300)
-ggsave("24hrecall_V2.png", p2, width = 10.5, height = 7, dpi = 300)
-ggsave("24hrecall_V3.png", p3, width = 10.5, height = 7, dpi = 300)
+
+cols <- c("Fresh first"="palegreen3", "Pasteurized first"="gold2")
+
+panel_order <- levels(factor(DATA_plot$food_group))
+strip_fill  <- food_colors[panel_order]
+strip_text  <- ifelse(panel_order %in% c("alcohol", "fish", "meat"), "white", "black")  # alcohol is black
+
+p3c <- ggplot(DATA_plot, aes(x = timepoint, y = Intake, group = group , colour = group )) +
+  geom_jitter(width = 0.2, height = 0.1, alpha = 0.6, size = 0.8)+
+  stat_summary(aes(group = group, colour = group),fun = mean, geom = "line", linewidth = 1) +
+  stat_summary(aes(group = group, colour = group),fun = mean, geom = "point", size = 2) +
+  scale_colour_manual(values = cols, name = "Sequence group (mean)") +
+  facet_wrap2(~ food_group, scales = "free_y",
+             labeller = labeller(food_group = food_labels),
+              strip = strip_themed(
+                background_x = elem_list_rect(fill = strip_fill),
+                text_x       = elem_list_text(colour = strip_text)
+              )) +
+  theme_minimal() +
+  theme(strip.background = element_rect(colour = NA, linewidth = 0),
+        strip.text       = element_text(face = "bold")) +
+  labs(x = "Timepoint", y = "Number of different items consumed")
+p3c
+```
+
+## Final plots
+
+```{r}
+p0
+p3c
+```
+
+
+```{r}
+ggsave("24hrecall_pct.png", p0, width = 10.5, height = 5, dpi = 300)
+ggsave("24hrecall_nbItems.png", p3c, width = 10.5, height = 7, dpi = 300)
 ```
 
 
